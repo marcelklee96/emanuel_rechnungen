@@ -1,84 +1,128 @@
-// Speichern auf dem Gerät (IndexedDB) und Online-Backup in ein privates GitHub-Repository.
+// Speichern auf dem Gerät (IndexedDB), Anmeldung und Online-Speicher über Firebase (Konten + Firestore).
+// Es wird keine fremde Bibliothek geladen, alles läuft über die offenen Schnittstellen von Firebase.
 'use strict';
 const LEER = () => ({ version: 1, company: null, customers: [], services: [], invoices: [] });
 const fertig = r => r && r.status !== 'entwurf';
+const CFG = window.FIREBASE || {};
+const eingerichtet = () => !!(CFG.apiKey && CFG.projectId);
+const neuLokal = (konto, kontoName) => ({ konto: konto || null, kontoName: kontoName || '', cursor: null, schmutzig: {}, pdfOffen: [], letzterSync: null });
+const ART = { c: 'customers', s: 'services', i: 'invoices' };
+const bytesB64 = b => { let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
 
-// ---------- Passwort ----------
-// Ein zufälliger Datenschlüssel (dk) verschlüsselt alles auf dem Gerät. Er selbst liegt nur eingepackt vor:
-// einmal mit dem Passwort, einmal mit dem Wiederherstellungscode. Ohne eines von beiden sind die Daten nicht lesbar.
-const RUNDEN = 600000;
-const Schloss = {
-  info: null, dk: null,
-  async _schluessel(wort, salz) {
-    const k = await crypto.subtle.importKey('raw', textBytes(wort), 'PBKDF2', false, ['deriveKey']);
-    return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: salz, iterations: RUNDEN }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  },
-  async zu(bytes, dk = this.dk) { if (!dk || !bytes) return bytes; const iv = crypto.getRandomValues(new Uint8Array(12)); return { iv, ct: new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, dk, bytes)) }; },
-  async auf(v, dk = this.dk) { return v?.ct ? new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: v.iv }, dk, v.ct)) : v; },
-  async zuJson(o, dk = this.dk) { return dk ? this.zu(textBytes(JSON.stringify(o)), dk) : o; },
-  async aufJson(v) { return v?.ct ? JSON.parse(new TextDecoder().decode(await this.auf(v))) : v; },
-  async _einpacken(roh, wort) { const salz = crypto.getRandomValues(new Uint8Array(16)); return { salz, ...await this.zu(roh, await this._schluessel(wort, salz)) }; },
-  async _auspacken(p, wort) { try { return await this.auf(p, await this._schluessel(wort, p.salz)); } catch { return null; } }, // null = falsch
-  _dk: roh => crypto.subtle.importKey('raw', roh, 'AES-GCM', false, ['encrypt', 'decrypt']),
-  passwort: t => t.normalize('NFC').trim(),
-  code: t => t.toUpperCase().replace(/[^A-Z0-9]/g, ''),
-  neuerCode() { const z = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return [...crypto.getRandomValues(new Uint8Array(20))].map(b => z[b % 32]).join('').replace(/(.{5})(?=.)/g, '$1-'); },
+// ---------- Netz ----------
+const FEHLERTEXT = {
+  EMAIL_NOT_FOUND: 'E-Mail oder Passwort stimmt nicht.', INVALID_PASSWORD: 'E-Mail oder Passwort stimmt nicht.', INVALID_LOGIN_CREDENTIALS: 'E-Mail oder Passwort stimmt nicht.',
+  MISSING_PASSWORD: 'Bitte das Passwort eintragen.', INVALID_EMAIL: 'Die E-Mail-Adresse sieht nicht richtig aus.', MISSING_EMAIL: 'Bitte die E-Mail-Adresse eintragen.',
+  USER_DISABLED: 'Dieses Konto ist gesperrt.', TOO_MANY_ATTEMPTS_TRY_LATER: 'Zu viele Versuche. Bitte später noch einmal probieren.',
+  EMAIL_EXISTS: 'Für diese E-Mail-Adresse gibt es schon ein Konto.', WEAK_PASSWORD: 'Das Passwort braucht mindestens 6 Zeichen.',
+  OPERATION_NOT_ALLOWED: 'In Firebase ist die Anmeldung mit E-Mail und Passwort nicht eingeschaltet.', ADMIN_ONLY_OPERATION: 'In Firebase ist das Anlegen neuer Konten ausgeschaltet.',
+  PERMISSION_DENIED: 'Kein Zugriff. Das Konto ist gesperrt oder noch nicht freigeschaltet.', RESOURCE_EXHAUSTED: 'Das kostenlose Tageskontingent ist aufgebraucht. Morgen geht es wieder.',
+};
+class NetzFehler extends Error { constructor(status, code, text) { super(text); this.status = status; this.code = code; } }
+async function netz(url, body, token, form) {
+  let a;
+  try {
+    a = await fetch(url, { method: body ? 'POST' : 'GET', cache: 'no-store', body: form ? new URLSearchParams(body) : body && JSON.stringify(body), signal: AbortSignal.timeout?.(60000),
+      headers: { ...(body && !form && { 'Content-Type': 'application/json' }), ...(token && { Authorization: 'Bearer ' + token }) } });
+  } catch { throw new NetzFehler(0, 'OFFLINE', 'Keine Verbindung zum Internet.'); }
+  let j = null; try { j = await a.json(); } catch { /* leer */ }
+  const f = (Array.isArray(j) ? j.find(x => x.error) : j)?.error;
+  if (a.ok && !f) return j;
+  const code = f?.status && f.status !== 'INVALID_ARGUMENT' ? f.status : String(f?.message || '').split(/[ :]/)[0];
+  throw new NetzFehler(a.status, code, FEHLERTEXT[code] || `Der Online-Dienst meldet einen Fehler (${f?.message || a.status}).`);
+}
+const AUTH = 'https://identitytoolkit.googleapis.com/v1/accounts:';
+const FS = () => `https://firestore.googleapis.com/v1/projects/${CFG.projectId}/databases/(default)/documents`;
+const fsName = p => `projects/${CFG.projectId}/databases/(default)/documents/${p}`;
+const fs = async (p, body) => netz(FS() + p, body, await Konto.token());
+const schreibe = writes => fs(':commit', { writes });
 
-  async einschalten(pw, code) {
-    const roh = crypto.getRandomValues(new Uint8Array(32));
-    await Daten.umstellen({ id: crypto.randomUUID(), pw: await this._einpacken(roh, this.passwort(pw)), code: await this._einpacken(roh, this.code(code)) }, await this._dk(roh));
+// ---------- Anmeldung ----------
+const Konto = {
+  _neu: null,
+  async pruefen(email, pw) { // gibt eine frische Sitzung zurück, speichert aber nichts
+    const a = await netz(`${AUTH}signInWithPassword?key=${CFG.apiKey}`, { email: email.trim(), password: pw, returnSecureToken: true });
+    return { uid: a.localId, email: a.email, token: a.idToken, refresh: a.refreshToken, bis: Date.now() + a.expiresIn * 1000 };
   },
-  async entsperren(pw) {
-    const roh = await this._auspacken(this.info.pw, this.passwort(pw)); if (!roh) return false;
-    this.dk = await this._dk(roh); await Daten._oeffnen(); return true;
+  token() { // gültiges Zugangs-Token, wird bei Bedarf still erneuert
+    const s = Daten.sitzung;
+    if (!s || s.abgelaufen) return Promise.reject(new NetzFehler(401, 'ABGELAUFEN', 'Bitte neu anmelden.'));
+    if (s.bis - 60000 > Date.now()) return Promise.resolve(s.token);
+    return this._neu ||= (async () => {
+      try {
+        const a = await netz(`https://securetoken.googleapis.com/v1/token?key=${CFG.apiKey}`, { grant_type: 'refresh_token', refresh_token: s.refresh }, null, true);
+        Object.assign(s, { token: a.id_token, refresh: a.refresh_token, bis: Date.now() + a.expires_in * 1000 });
+        await Daten._sitzungSpeichern(); return s.token;
+      } catch (e) {
+        if (e.status !== 400 && e.status !== 403) throw e;
+        s.abgelaufen = true; await Daten._sitzungSpeichern(); Sync.abgemeldet();
+        throw new NetzFehler(401, 'ABGELAUFEN', 'Bitte neu anmelden.');
+      }
+    })().finally(() => { this._neu = null; });
   },
-  async neuesPasswort(alt, neu, mitCode) { // alt = bisheriges Passwort oder Wiederherstellungscode
-    const roh = await this._auspacken(mitCode ? this.info.code : this.info.pw, mitCode ? this.code(alt) : this.passwort(alt)); if (!roh) return false;
-    const info = { ...this.info, pw: await this._einpacken(roh, this.passwort(neu)) };
-    await new Promise((ok, no) => { const t = Daten._db.transaction('kv', 'readwrite'); t.objectStore('kv').put(info, 'schloss'); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); });
-    this.info = info; if (Daten.gesperrt) { this.dk = await this._dk(roh); await Daten._oeffnen(); } return true;
+  passwortMail: email => netz(`${AUTH}sendOobCode?key=${CFG.apiKey}`, { requestType: 'PASSWORD_RESET', email: email.trim() }),
+  async passwortAendern(alt, neu) {
+    const s = await this.pruefen(Daten.sitzung.email, alt);
+    const a = await netz(`${AUTH}update?key=${CFG.apiKey}`, { idToken: s.token, password: neu, returnSecureToken: true });
+    Object.assign(Daten.sitzung, { token: a.idToken, refresh: a.refreshToken, bis: Date.now() + a.expiresIn * 1000 }); await Daten._sitzungSpeichern();
   },
-  async ausschalten(pw) { if (!await this._auspacken(this.info.pw, this.passwort(pw))) return false; await Daten.umstellen(null, null); return true; },
-  geraetLeeren() { return new Promise((ok, no) => { const t = Daten._db.transaction(['kv', 'pdf'], 'readwrite'); t.objectStore('kv').clear(); t.objectStore('pdf').clear(); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); }); },
 };
 
+// ---------- Benutzerverwaltung (nur für den Admin, die Regeln in Firebase setzen das durch) ----------
+const Verwaltung = {
+  async liste() {
+    const a = await fs('/nutzer?pageSize=300');
+    return (a.documents || []).map(d => ({ uid: d.name.split('/').pop(), email: d.fields?.email?.stringValue || '', name: d.fields?.name?.stringValue || '', aktiv: d.fields?.aktiv?.booleanValue === true }));
+  },
+  setzen: n => schreibe([{ update: { name: fsName('nutzer/' + n.uid), fields: { email: { stringValue: n.email }, name: { stringValue: n.name }, aktiv: { booleanValue: !!n.aktiv } } } }]),
+  async anlegen(name, email, pw) {
+    let uid;
+    try { uid = (await netz(`${AUTH}signUp?key=${CFG.apiKey}`, { email: email.trim(), password: pw, returnSecureToken: true })).localId; }
+    catch (e) { if (e.code !== 'EMAIL_EXISTS') throw e; try { uid = (await Konto.pruefen(email, pw)).uid; } catch { throw e; } } // halb angelegtes Konto fertig machen
+    const n = { uid, email: email.trim().toLowerCase(), name, aktiv: true }; await this.setzen(n); return n;
+  },
+};
+
+// ---------- Daten auf dem Gerät ----------
 const Daten = {
-  doc: LEER(),
-  lokal: { github: null, letzterSync: null, offen: false, fernSha: null }, // bleibt nur auf diesem Gerät
-  fluechtig: false, gesperrt: false, _db: null, _pdf: new Map(), _rev: 0, _kette: Promise.resolve(),
+  doc: LEER(), sitzung: null, lokal: neuLokal(),
+  fluechtig: false, _db: null, _pdf: new Map(), _rev: 0, _kette: Promise.resolve(),
 
   async laden() {
-    if (window.VORSCHAU) { this.doc = window.VORSCHAU; this.fluechtig = true; return; }
+    if (window.VORSCHAU) { this.doc = window.VORSCHAU; this.fluechtig = true; this.sitzung = { uid: 'vorschau', email: 'vorschau@example.de' }; this.lokal = neuLokal('vorschau'); return; }
     try {
+      indexedDB.deleteDatabase('rechnungen'); // Testdaten der ersten Fassung ohne Konten
       this._db = await new Promise((ok, no) => {
-        const q = indexedDB.open('rechnungen', 1);
+        const q = indexedDB.open('rechnungen-konto', 1);
         q.onupgradeneeded = () => { q.result.createObjectStore('kv'); q.result.createObjectStore('pdf'); };
         q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
       });
-      Schloss.info = await this._get('kv', 'schloss') || null;
-      if (Schloss.info) this.gesperrt = true; else await this._oeffnen();
+      this.sitzung = await this._get('kv', 'sitzung') || null;
+      this._rev = await this._get('kv', 'rev') || 0;
+      this.doc = await this._get('kv', 'daten') || LEER();
+      this.lokal = { ...neuLokal(), ...await this._get('kv', 'lokal') };
       navigator.storage?.persist?.();
     } catch (e) { console.error(e); this.fluechtig = true; }
   },
   _get(st, k) { return new Promise((ok, no) => { const q = this._db.transaction(st).objectStore(st).get(k); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); },
+  _sitzungSpeichern() { return new Promise((ok, no) => { const t = this._db.transaction('kv', 'readwrite'); t.objectStore('kv').put(this.sitzung, 'sitzung'); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error); }); },
 
   // Alle Schreibvorgänge laufen nacheinander. Änderungen aus einem zweiten Fenster werden zusammengeführt.
-  _schreiben(pdfs = []) { return this._reihe(() => this._schreib(pdfs)); },
-  _reihe(f) { const p = this._kette.then(f); this._kette = p.catch(() => {}); return p; },
+  _schreiben(pdfs = []) { const p = this._kette.then(() => this._schreib(pdfs)); this._kette = p.catch(() => {}); return p; },
   async _schreib(pdfs) {
-    if (this.gesperrt) throw new Error('Das Programm ist gesperrt.');
     if (this.fluechtig) { pdfs.forEach(([id, b]) => this._pdf.set(id, b)); return; }
-    const zuPdf = await Promise.all(pdfs.map(async ([id, b]) => [id, await Schloss.zu(b)]));
     for (;;) {
       const rev = await this._get('kv', 'rev') || 0;
       if (rev !== this._rev) {
-        // In einem anderen Fenster wurde das Passwort ein- oder ausgeschaltet: neu laden statt falsch zu speichern
-        if ((await this._get('kv', 'schloss'))?.id !== Schloss.info?.id) { location.reload(); await new Promise(() => {}); }
-        this.doc = zusammen(this.doc, await Schloss.aufJson(await this._get('kv', 'daten')));
+        const s = await this._get('kv', 'sitzung'), l = await this._get('kv', 'lokal');
+        // Im anderen Fenster wurde ab- oder umgemeldet: neu laden statt fremde Daten zu mischen
+        if (s?.uid !== this.sitzung?.uid || l?.konto !== this.lokal.konto) { location.reload(); await new Promise(() => {}); }
+        this.doc = zusammen(this.doc, await this._get('kv', 'daten'));
+        Object.assign(this.lokal.schmutzig, l.schmutzig); this.lokal.pdfOffen = [...new Set([...this.lokal.pdfOffen, ...l.pdfOffen])];
+        if (!l.cursor || l.cursor < this.lokal.cursor) this.lokal.cursor = l.cursor;
         this._rev = rev;
       }
-      const daten = await Schloss.zuJson(this.doc), lokal = await Schloss.zuJson(this.lokal);
-      if (await this._tausch(rev, t => { t.objectStore('kv').put(daten, 'daten'); t.objectStore('kv').put(lokal, 'lokal'); for (const [id, b] of zuPdf) t.objectStore('pdf').put(b, id); })) return;
+      if (await this._tausch(rev, t => { t.objectStore('kv').put(this.doc, 'daten'); t.objectStore('kv').put(this.lokal, 'lokal'); for (const [id, b] of pdfs) t.objectStore('pdf').put(b, id); })) return;
     }
   },
   // Schreibt nur, wenn seit "rev" niemand anderes geschrieben hat
@@ -89,46 +133,62 @@ const Daten = {
       t.oncomplete = () => { if (gut) this._rev = rev + 1; ok(gut); }; t.onerror = t.onabort = () => no(t.error || new Error('Speichern fehlgeschlagen'));
     });
   },
-  async _oeffnen() { // Daten in den Speicher holen (nach dem Entsperren oder ohne Passwort)
-    this._rev = await this._get('kv', 'rev') || 0;
-    this.doc = await Schloss.aufJson(await this._get('kv', 'daten')) || LEER();
-    Object.assign(this.lokal, await Schloss.aufJson(await this._get('kv', 'lokal')));
-    this.gesperrt = false;
+  // Gerät für ein (anderes) Konto leeren. Die Anmeldung selbst bleibt.
+  async _kontoSetzen(lokal) {
+    await this._kette;
+    const rev = await this._get('kv', 'rev') || 0;
+    this.doc = LEER(); this.lokal = lokal; this._pdf.clear();
+    await this._tausch(rev, t => { t.objectStore('pdf').clear(); t.objectStore('kv').put(this.doc, 'daten'); t.objectStore('kv').put(this.lokal, 'lokal'); });
   },
-  // Stellt alles auf dem Gerät auf verschlüsselt (info gesetzt) oder unverschlüsselt (info null) um, in einem Schritt
-  umstellen(info, dk) {
-    return this._reihe(async () => {
-      for (;;) {
-        const rev = await this._get('kv', 'rev') || 0;
-        if (rev !== this._rev) { this.doc = zusammen(this.doc, await Schloss.aufJson(await this._get('kv', 'daten'))); this._rev = rev; }
-        const alle = await new Promise((ok, no) => { const l = [], q = this._db.transaction('pdf').objectStore('pdf').openCursor(); q.onsuccess = () => { const c = q.result; if (!c) return ok(l); l.push([c.key, c.value]); c.continue(); }; q.onerror = () => no(q.error); });
-        const neu = await Promise.all(alle.map(async ([id, v]) => [id, await Schloss.zu(await Schloss.auf(v), dk)]));
-        const daten = await Schloss.zuJson(this.doc, dk), lokal = await Schloss.zuJson(this.lokal, dk);
-        if (await this._tausch(rev, t => {
-          const kv = t.objectStore('kv'); info ? kv.put(info, 'schloss') : kv.delete('schloss');
-          kv.put(daten, 'daten'); kv.put(lokal, 'lokal'); for (const [id, v] of neu) t.objectStore('pdf').put(v, id);
-        })) { Schloss.info = info; Schloss.dk = dk; return; }
-      }
-    });
-  },
-  async speichern(pdfs) { this.lokal.offen = true; await this._schreiben(pdfs); syncBald(); },
 
+  async speichern(pdfs = []) { for (const [id] of pdfs) if (!this.lokal.pdfOffen.includes(id)) this.lokal.pdfOffen.push(id); await this._schreiben(pdfs); syncBald(); },
   setzen(liste, satz) { // Datensatz anlegen oder ersetzen
     satz.updatedAt = new Date().toISOString();
     const l = this.doc[liste], i = l.findIndex(x => x.id === satz.id);
     if (i < 0) l.push(satz); else l[i] = satz;
+    this.lokal.schmutzig[`${liste[0]}_${satz.id}`] = 1;
   },
+  firma(f) { f.updatedAt = new Date().toISOString(); this.doc.company = f; this.lokal.schmutzig.firma = 1; },
+  allesGeaendert() { if (this.doc.company) this.lokal.schmutzig.firma = 1; for (const a in ART) for (const x of this.doc[ART[a]]) this.lokal.schmutzig[`${a}_${x.id}`] = 1; },
+  satz(key) { return key === 'firma' ? this.doc.company || undefined : this.doc[ART[key[0]]]?.find(x => x.id === key.slice(2)); },
   liste(n) { return this.doc[n].filter(x => !x.deleted); },
+  ungesichert() { return Object.keys(this.lokal.schmutzig).length + this.lokal.pdfOffen.length; },
+  fremdesKonto() { return !!this.sitzung?.admin && this.lokal.konto !== this.sitzung.uid; },
 
   async pdf(r) {
-    const da = this.fluechtig ? this._pdf.get(r.id) : await Schloss.auf(await this._get('pdf', r.id));
+    const da = this.fluechtig ? this._pdf.get(r.id) : await this._get('pdf', r.id);
     if (da) return da;
-    if (r.pdfPath && this.lokal.github) { // neues Gerät: aus dem Backup holen
-      const b = new Uint8Array(await (await gh('contents/' + pfad(r.pdfPath), { raw: true })).arrayBuffer());
-      if (!this.fluechtig) await this._schreiben([[r.id, b]]);
-      return b;
+    if (!this.fluechtig && !this.lokal.pdfOffen.includes(r.id)) { // anderes Gerät: aus dem Online-Speicher holen
+      const d = await fs(`/konten/${this.lokal.konto}/pdfs/${r.id}`), b = b64zuBytes(d.fields.b.bytesValue);
+      await this._schreiben([[r.id, b]]); return b;
     }
     throw new Error('Die PDF-Datei liegt nicht auf diesem Gerät.');
+  },
+
+  async anmelden(email, pw) {
+    const s = await Konto.pruefen(email, pw);
+    // Admin ist, wer die Benutzerliste lesen darf. Alle anderen brauchen eine Freischaltung durch den Admin.
+    try { await netz(FS() + '/nutzer?pageSize=1', null, s.token); s.admin = true; s.name = 'Admin'; }
+    catch (e) {
+      if (e.code !== 'PERMISSION_DENIED') throw e;
+      let n = null; try { n = await netz(`${FS()}/nutzer/${s.uid}`, null, s.token); } catch (e2) { if (e2.status !== 404 && e2.code !== 'PERMISSION_DENIED') throw e2; }
+      if (n?.fields?.aktiv?.booleanValue !== true) throw new Error('Dieses Konto ist gesperrt oder noch nicht freigeschaltet.');
+      s.name = n.fields.name?.stringValue || '';
+    }
+    await this._kette;
+    if (this.sitzung?.uid !== s.uid || this.lokal.konto !== s.uid) {
+      if (this.sitzung && this.sitzung.uid !== s.uid && this.ungesichert()) throw new Error(`Auf diesem Gerät liegen noch ungesicherte Daten von ${this.sitzung.email}. Bitte zuerst mit diesem Konto anmelden.`);
+      if (!(this.sitzung?.uid === s.uid && this.ungesichert())) await this._kontoSetzen(neuLokal(s.uid));
+    }
+    this.sitzung = s; await this._sitzungSpeichern();
+  },
+  abmelden() { // löscht alles von diesem Gerät
+    return new Promise((ok, no) => { const t = this._db.transaction(['kv', 'pdf'], 'readwrite'), kv = t.objectStore('kv'), q = kv.get('rev'); q.onsuccess = () => { kv.clear(); kv.put((q.result || 0) + 1, 'rev'); t.objectStore('pdf').clear(); }; t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error); });
+  },
+  async kontoWechseln(uid, name) { // Admin: Daten eines Benutzers auf dieses Gerät holen
+    if (this.ungesichert()) await sync();
+    if (this.ungesichert()) throw new Error('Es ist noch nicht alles online gesichert. Bitte zuerst „Jetzt sichern“.');
+    await this._kontoSetzen(neuLokal(uid, uid === this.sitzung.uid ? '' : name)); await sync();
   },
 };
 
@@ -146,7 +206,6 @@ function zusammen(a, b) {
       else if (n === 'invoices' && fertig(x) !== fertig(y)) m.set(y.id, fertig(x) ? x : y);
       else {
         let z = neuer(x, y);
-        if (n === 'invoices' && (x.pdfPath || y.pdfPath) && !z.pdfPath) z = { ...z, pdfPath: x.pdfPath || y.pdfPath };
         if (n === 'invoices' && (x.stornoBy || y.stornoBy) && !z.stornoBy) z = { ...z, stornoBy: x.stornoBy || y.stornoBy, status: 'storniert' };
         m.set(y.id, z);
       }
@@ -156,85 +215,60 @@ function zusammen(a, b) {
   return out;
 }
 
-// ---------- GitHub ----------
-const pfad = p => p.split('/').map(encodeURIComponent).join('/');
-const bytesB64 = b => { let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
-class GhFehler extends Error { constructor(st, t) { super(t); this.status = st; } }
-async function gh(p, { raw, body } = {}) {
-  const g = Daten.lokal.github; let a;
-  try {
-    a = await fetch(`https://api.github.com/repos/${encodeURIComponent(g.owner)}/${encodeURIComponent(g.repo)}${p ? '/' + p : ''}`, {
-      method: body ? 'PUT' : 'GET', cache: 'no-store', body: body && JSON.stringify(body), signal: AbortSignal.timeout?.(60000),
-      headers: { Authorization: 'Bearer ' + g.token, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json' },
-    });
-  } catch { throw new GhFehler(0, 'Keine Verbindung zum Internet.'); }
-  if (a.ok) return a;
-  throw new GhFehler(a.status, { 401: 'Der Zugangsschlüssel ist ungültig oder abgelaufen.', 403: 'Der Zugangsschlüssel darf hier nicht schreiben (oder GitHub bremst gerade).', 404: 'Das Repository wurde nicht gefunden oder der Schlüssel gilt nicht dafür.' }[a.status] || `GitHub meldet Fehler ${a.status}.`);
-}
-async function blobSha(b) {
-  const k = textBytes(`blob ${b.length}\0`), x = new Uint8Array(k.length + b.length); x.set(k); x.set(b, k.length);
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-1', x))].map(v => v.toString(16).padStart(2, '0')).join('');
-}
+// ---------- Abgleich mit dem Online-Speicher ----------
+// Jeder Datensatz ist ein Dokument unter konten/<Benutzer>/saetze, jedes PDF eines unter konten/<Benutzer>/pdfs.
 const pdfName = r => `${r.number} ${r.customer.name.replace(/[^\p{L}\p{N} .&-]/gu, '').trim().slice(0, 60)}.pdf`;
-
-async function pdfHochladen(r) {
-  const b = await Schloss.auf(await Daten._get('pdf', r.id)); if (!b) return false;
-  const basis = `Rechnungen/${r.date.slice(0, 4)}/${pdfName(r)}`;
-  for (const p of [basis, basis.replace('.pdf', ` (${r.id.slice(0, 6)}).pdf`)]) {
-    try { await gh('contents/' + pfad(p), { body: { message: 'Rechnung ' + r.number, content: bytesB64(b) } }); }
-    catch (e) {
-      if (e.status !== 422) throw e; // 422: Datei gibt es schon. Nur gelten lassen, wenn der Inhalt gleich ist.
-      const da = await (await gh('contents/' + pfad(p))).json();
-      if (da.sha !== await blobSha(b)) continue;
-    }
-    Daten.setzen('invoices', { ...Daten.doc.invoices.find(x => x.id === r.id), pdfPath: p }); return true;
-  }
-  throw new Error(`PDF ${r.number} konnte nicht gesichert werden.`);
-}
-
-const Sync = { laeuft: null, fehler: null, melden: () => {} };
+const Sync = { laeuft: null, fehler: null, melden: () => {}, abgemeldet: () => {} };
 function sync() {
-  if (!Daten.lokal.github || Daten.fluechtig || Daten.gesperrt) return Promise.resolve();
+  if (!Daten.sitzung || Daten.sitzung.abgelaufen || Daten.fluechtig || !Daten.lokal.konto) return Promise.resolve();
   if (Sync.laeuft) return Sync.laeuft;
   Sync.laeuft = _sync().then(() => { Sync.fehler = null; }, e => { Sync.fehler = e.message; throw e; }).finally(() => { Sync.laeuft = null; Sync.melden(); });
   Sync.melden(); return Sync.laeuft;
 }
 async function _sync() {
-  const l = Daten.lokal;
-  const repo = await (await gh('')).json();
-  if (repo.private !== true) throw new Error('Das Backup-Repository ist öffentlich! Es muss auf „Private“ stehen. Es wurde nichts hochgeladen.');
-  let pdfFehler = null;
-  for (let versuch = 0; ; versuch++) {
-    let sha = null;
-    try {
-      const inhalt = await (await gh('contents/')).json();
-      // Das Programm-Repository ist (oder wird) öffentlich, dort dürfen nie Kundendaten landen
-      if (inhalt.some(x => x.name === 'app.js')) throw new Error('In diesem Repository liegt das Programm selbst. Das Backup braucht ein eigenes, privates Repository. Es wurde nichts hochgeladen.');
-      sha = inhalt.find(x => x.name === 'daten.json')?.sha || null;
-    } catch (e) { if (e.status !== 404) throw e; } // 404 = noch leer
-    if (sha && sha !== l.fernSha) {
-      const fern = JSON.parse(await (await gh('contents/daten.json', { raw: true })).text());
-      const vorher = JSON.stringify(fern);
+  const l = Daten.lokal, konto = l.konto, pfad = `konten/${konto}`;
+  const gleichesKonto = () => { if (Daten.lokal !== l) throw new Error('Das Konto wurde gewechselt.'); };
+  for (let runde = 0; runde < 4; runde++) {
+    // 1. Holen, was sich online seit dem letzten Mal geändert hat
+    const fern = LEER(), roh = {}; let ab = null;
+    for (;;) {
+      const q = { from: [{ collectionId: 'saetze' }], orderBy: [{ field: { fieldPath: 't' } }, { field: { fieldPath: '__name__' } }], limit: 200 };
+      if (ab) q.startAt = { values: [{ timestampValue: ab.t }, { referenceValue: ab.name }], before: false };
+      else if (l.cursor) q.where = { fieldFilter: { field: { fieldPath: 't' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: l.cursor } } };
+      const docs = (await fs(`/${pfad}:runQuery`, { structuredQuery: q })).filter(x => x.document).map(x => x.document);
+      for (const d of docs) {
+        const key = d.name.split('/').pop(), j = d.fields.j.stringValue, satz = JSON.parse(j);
+        roh[key] = j; if (key === 'firma') fern.company = satz; else fern[ART[key[0]]].push(satz);
+        ab = { t: d.fields.t.timestampValue, name: d.name };
+      }
+      if (docs.length < 200) break;
+    }
+    gleichesKonto();
+    if (ab) {
       Daten.doc = zusammen(Daten.doc, fern);
-      if (JSON.stringify(zusammen(fern, Daten.doc)) !== vorher) l.offen = true;
-      l.fernSha = sha; await Daten._schreiben();
+      for (const key in roh) if (JSON.stringify(Daten.satz(key)) === roh[key]) delete l.schmutzig[key]; else l.schmutzig[key] = 1;
+      l.cursor = ab.t; await Daten._schreiben();
     }
-    if (!sha) l.offen = true;
-    for (const r of Daten.doc.invoices.filter(r => fertig(r) && !r.pdfPath)) {
-      try { if (await pdfHochladen(r)) l.offen = true; } catch (e) { pdfFehler = e; if (e.status === 0 || e.status === 401) throw e; }
+    // 2. PDFs hochladen (sie ändern sich nie wieder)
+    for (const id of [...l.pdfOffen]) {
+      const b = await Daten._get('pdf', id);
+      if (b) await schreibe([{ update: { name: fsName(`${pfad}/pdfs/${id}`), fields: { b: { bytesValue: bytesB64(b) } } } }]);
+      gleichesKonto(); l.pdfOffen = l.pdfOffen.filter(x => x !== id);
     }
-    if (!l.offen) break;
-    l.offen = false; // Änderungen während des Hochladens setzen es wieder auf true
-    try {
-      const a = await (await gh('contents/daten.json', { body: { message: 'Datenstand ' + new Date().toLocaleString('de-DE'), content: bytesB64(textBytes(JSON.stringify(Daten.doc, null, 1))), ...(sha && { sha }) } })).json();
-      l.fernSha = a.content.sha; break;
-    } catch (e) { // 409/422: ein anderes Gerät war schneller, also neu holen und zusammenführen
-      l.offen = true; if (![409, 422].includes(e.status) || versuch > 2) { await Daten._schreiben(); throw e; }
+    // 3. Eigene Änderungen hochladen
+    const keys = Object.keys(l.schmutzig);
+    for (let i = 0; i < keys.length; i += 20) {
+      const teil = keys.slice(i, i + 20).map(k => [k, JSON.stringify(Daten.satz(k))]);
+      const da = teil.filter(([, j]) => j !== undefined);
+      if (da.length) await schreibe(da.map(([k, j]) => ({ update: { name: fsName(`${pfad}/saetze/${k}`), fields: { j: { stringValue: j } } }, updateTransforms: [{ fieldPath: 't', setToServerValue: 'REQUEST_TIME' }] })));
+      gleichesKonto();
+      for (const [k, j] of teil) if (JSON.stringify(Daten.satz(k)) === j) delete l.schmutzig[k]; // inzwischen wieder geändert? Dann bleibt es vorgemerkt
     }
+    await Daten._schreiben();
+    if (!Daten.ungesichert()) break;
   }
-  if (pdfFehler) { await Daten._schreiben(); throw pdfFehler; }
   l.letzterSync = new Date().toISOString(); await Daten._schreiben();
 }
 let _syncT;
-function syncBald(ms = 4000) { clearTimeout(_syncT); if (Daten.lokal.github) _syncT = setTimeout(() => sync().then(() => Daten.lokal.offen && syncBald(), () => {}), ms); }
+function syncBald(ms = 4000) { clearTimeout(_syncT); if (Daten.sitzung && !Daten.sitzung.abgelaufen) _syncT = setTimeout(() => sync().then(() => Daten.ungesichert() && syncBald(), () => {}), ms); }
 addEventListener('online', () => syncBald(500));

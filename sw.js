@@ -1,5 +1,5 @@
 // Macht das Programm auch ohne Internet nutzbar. Neue Versionen kommen beim nächsten Öffnen mit Internet von selbst.
-const CACHE = 'rechnungen', DATEIEN = ['./', 'style.css', 'fonts.js', 'rechnung.js', 'pdf.js', 'daten.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
+const CACHE = 'rechnungen', DATEIEN = ['./', 'style.css', 'fonts.js', 'rechnung.js', 'pdf.js', 'daten.js', 'config.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
 addEventListener('install', e => { skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(DATEIEN.map(d => new Request(d, { cache: 'no-cache' }))))); });
 addEventListener('activate', e => e.waitUntil(clients.claim()));
 addEventListener('fetch', e => {
