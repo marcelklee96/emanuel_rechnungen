@@ -69,3 +69,5 @@ dialog::backdrop { background: #000a; }
 dialog h2 { margin-top: 0; }
 #logo { max-width: 220px; max-height: 90px; display: block; margin: .5rem 0; }
 @media (max-width: 420px) { html { font-size: 18px; } main { padding: .8rem; } .pos { padding: .8rem; } .reihe.drei input, .reihe.drei select { padding: .4rem; } }
+.code { display: block; margin: 1rem 0; padding: .8rem; border: 3px dashed var(--blau); border-radius: 10px; font-size: 1.3rem; text-align: center; font-family: ui-monospace, Consolas, monospace; user-select: all; }
+[hidden] { display: none !important; }

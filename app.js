@@ -46,6 +46,7 @@ async function zeige(name, arg, ersetzen) {
 }
 addEventListener('popstate', async e => { await sichern?.(); sichern = null; $('#dlg').open && $('#dlg').close(); jetzt = e.state?.s || ['start']; malen(true); });
 function malen(oben) {
+  if (Daten.gesperrt && jetzt[0] !== 'vergessen') jetzt = ['login'];
   const s = SEITEN[jetzt[0]](jetzt[1]);
   $('#kopf').replaceChildren(h('div', null, s.zurueck && h('button', { onclick: () => zeige(...s.zurueck) }, '‹ Zurück'), h('h1', null, s.titel)));
   $('#app').replaceChildren(...s.inhalt.flat(3).filter(Boolean));
@@ -90,6 +91,55 @@ function warnungen() {
   return w.map(t => h('div.hinweis.rot', null, t));
 }
 
+// ---------- Passwort ----------
+const passwortOk = (a, b) => { const p = Schloss.passwort(a || ''); const f = p.length < 6 ? 'Das Passwort braucht mindestens 6 Zeichen.' : p !== Schloss.passwort(b || '') ? 'Die beiden Passwörter sind nicht gleich.' : ''; if (f) toast(f); return !f; };
+const formular = (f, ...k) => { const fo = h('form', { onsubmit: e => { e.preventDefault(); const b = fo.querySelector('[type=submit]'); if (!b.disabled) abfangen(f)({ currentTarget: b }); } }, k); return fo; };
+const zeigHaken = () => h('label.haken', null, h('input', { type: 'checkbox', id: 'pw-zeigen', onchange: e => document.querySelectorAll('.pw').forEach(x => { x.type = e.target.checked ? 'text' : 'password'; }) }), 'Passwort anzeigen');
+SEITEN.login = () => {
+  const o = {}, meld = h('p.fehler', { role: 'alert' });
+  setTimeout(() => $('#f-pw')?.focus());
+  return { titel: 'Rechnungen', ohneMenue: true, inhalt: [warnungen(), formular(async () => {
+    meld.textContent = '';
+    if (await Schloss.entsperren(o.pw || '')) { zuletzt = Date.now(); jetzt = ['start']; malen(true); syncBald(500); } else { meld.textContent = 'Das Passwort stimmt nicht. Bitte noch einmal versuchen.'; $('#f-pw').select(); }
+  }, h('div.karte', null, feld(o, 'pw', 'Passwort', { typ: 'password', class: 'pw', autocomplete: 'current-password' }), zeigHaken(), meld), h('button.haupt.riesig', { type: 'submit' }, 'Öffnen')),
+  h('button.breit.leise', { onclick: () => zeige('vergessen') }, 'Passwort vergessen?')] };
+};
+SEITEN.vergessen = () => {
+  if (!Daten.gesperrt) return SEITEN.start();
+  const o = {};
+  return { titel: 'Passwort vergessen', ohneMenue: true, zurueck: ['login'], inhalt: [h('p', null, 'Mit dem Wiederherstellungscode kann man ein neues Passwort festlegen. Der Code wurde beim Einrichten angezeigt.'),
+    formular(async () => { if (!passwortOk(o.neu, o.neu2)) return; if (await Schloss.neuesPasswort(o.code || '', o.neu, true)) { zuletzt = Date.now(); toast('Neues Passwort gespeichert.'); syncBald(500); zeige('start', null, true); } else toast('Der Wiederherstellungscode stimmt nicht.'); },
+      h('div.karte', null, feld(o, 'code', 'Wiederherstellungscode', { autocapitalize: 'characters' }), feld(o, 'neu', 'Neues Passwort', { typ: 'password', class: 'pw', autocomplete: 'new-password' }), feld(o, 'neu2', 'Neues Passwort wiederholen', { typ: 'password', class: 'pw', autocomplete: 'new-password' }), zeigHaken()), h('button.haupt.riesig', { type: 'submit' }, 'Neues Passwort speichern')),
+    h('h2', null, 'Auch der Code ist weg?'), h('p', null, 'Dann bleibt nur, dieses Gerät zu leeren und alles aus dem Online-Backup zu holen. Rechnungen, die noch nicht online gesichert waren, sind dann verloren.'),
+    h('button.breit.rot', { onclick: abfangen(async () => {
+      if (!await fragen('Wirklich alles auf diesem Gerät löschen?', 'Das kann nicht rückgängig gemacht werden. Bitte vorher auf GitHub nachsehen, ob das Backup vollständig ist.', 'Ja, Gerät leeren', 'rot')) return;
+      await Schloss.geraetLeeren(); location.reload();
+    }) }, 'Gerät leeren')] };
+};
+SEITEN.passwort = arg => {
+  const an = !!Schloss.info, o = {}, neu = arg?.neu, fertigHin = () => zeige(neu ? 'start' : 'mehr');
+  const echt = f => async () => window.VORSCHAU ? toast('Das geht nur im echten Programm, nicht in der Vorschau.') : f();
+  const pf = (k, t, ac) => feld(o, k, t, { typ: 'password', class: 'pw', autocomplete: ac });
+  if (!an) return { titel: 'Passwort', zurueck: neu ? null : ['mehr'], menue: 'mehr', ohneMenue: neu, inhalt: [h('p', null, 'Mit einem Passwort kommt niemand an die Rechnungen auf diesem Gerät. Es wird bei jedem Öffnen gefragt und nach 15 Minuten Pause.'),
+    formular(echt(async () => {
+      if (!passwortOk(o.neu, o.neu2)) return;
+      const code = Schloss.neuerCode();
+      if (!await fragen('Diesen Code jetzt aufschreiben', h('span', null, 'Falls das Passwort vergessen wird, hilft nur dieser Code. Bitte an einem sicheren Ort aufheben, nicht auf diesem Gerät.', h('b.code', { id: 'code' }, code)), 'Aufgeschrieben, Passwort einschalten')) return;
+      await Schloss.einschalten(o.neu, code); toast('Das Passwort ist eingeschaltet.'); fertigHin();
+    }), h('div.karte', null, pf('neu', 'Passwort ausdenken', 'new-password'), pf('neu2', 'Passwort wiederholen', 'new-password'), zeigHaken(), h('p.leisetext', null, 'Mindestens 6 Zeichen. Länger ist sicherer, zum Beispiel drei Wörter hintereinander.')), h('button.haupt.riesig', { type: 'submit' }, 'Weiter')),
+    neu && h('button.breit.leise', { onclick: fertigHin }, 'Später')] };
+  return { titel: 'Passwort', zurueck: ['mehr'], menue: 'mehr', inhalt: [h('button.haupt.riesig', { onclick: abfangen(sperren) }, 'Jetzt sperren'), h('h2', null, 'Passwort ändern'),
+    formular(async () => { if (!passwortOk(o.neu, o.neu2)) return; if (await Schloss.neuesPasswort(o.alt || '', o.neu)) { toast('Das Passwort ist geändert. Der Wiederherstellungscode bleibt gleich.'); zeige('mehr'); } else toast('Das bisherige Passwort stimmt nicht.'); },
+      h('div.karte', null, pf('alt', 'Bisheriges Passwort', 'current-password'), pf('neu', 'Neues Passwort', 'new-password'), pf('neu2', 'Neues Passwort wiederholen', 'new-password'), zeigHaken()), h('button.breit', { type: 'submit' }, 'Passwort ändern')),
+    h('button.breit.rot', { onclick: abfangen(async () => { if (!o.alt) return toast('Bitte oben das bisherige Passwort eintragen.'); if (!await fragen('Passwort ausschalten?', 'Dann kann jeder, der dieses Gerät benutzt, die Rechnungen sehen.', 'Ja, ausschalten', 'rot')) return; if (await Schloss.ausschalten(o.alt)) { toast('Das Passwort ist ausgeschaltet.'); zeige('mehr'); } else toast('Das bisherige Passwort stimmt nicht.'); }) }, 'Passwort ausschalten')] };
+};
+// Sperren heißt: alles sichern und neu laden. Danach ist nichts Entschlüsseltes mehr im Speicher.
+async function sperren() { await sichern?.(); sichern = null; await Daten._kette; location.reload(); }
+let zuletzt = Date.now();
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { zuletzt = Date.now(); }, true);
+const pausePruefen = () => { if (Schloss.info && !Daten.gesperrt && Date.now() - zuletzt > 15 * 60000) sperren().catch(console.error); };
+setInterval(pausePruefen, 30000);
+
 // ---------- Start ----------
 SEITEN.start = () => {
   if (!Daten.doc.company) return { titel: 'Willkommen', ohneMenue: true, inhalt: [...warnungen(), h('p', null, 'Zuerst brauchen wir einmal die Firmendaten. Danach kann es losgehen.'),
@@ -98,7 +148,8 @@ SEITEN.start = () => {
   return { titel: Daten.doc.company.name, inhalt: [warnungen(),
     h('button.haupt.riesig', { onclick: abfangen(neueRechnung) }, '+ Neue Rechnung'),
     entw.length > 0 && [h('h2', null, 'Angefangen'), entw.map(rechnungKarte)],
-    h('h2', null, !fertige().length ? 'Noch keine Rechnungen' : offen.length ? `Noch nicht bezahlt: ${euro(offen.reduce((s, r) => s + summen(r).brutto, 0))}` : 'Alle Rechnungen sind bezahlt'), offen.map(rechnungKarte), backupZeile()] };
+    h('h2', null, !fertige().length ? 'Noch keine Rechnungen' : offen.length ? `Noch nicht bezahlt: ${euro(offen.reduce((s, r) => s + summen(r).brutto, 0))}` : 'Alle Rechnungen sind bezahlt'), offen.map(rechnungKarte), backupZeile(),
+    !Schloss.info && !window.VORSCHAU && h('div.sicher', null, h('span.fehler', null, 'Noch kein Passwort eingerichtet.'), h('button.leise', { onclick: () => zeige('passwort') }, 'Einrichten'))] };
 };
 async function neueRechnung(vorlage) {
   const heute = isoTag(), r = { id: id(), status: 'entwurf', customerId: vorlage?.customerId || null, items: vorlage?.items ? structuredClone(vorlage.items) : [], from: heute, to: heute, site: vorlage?.site || '', order: vorlage?.order || '', note: '', labor: 0 };
@@ -294,8 +345,8 @@ SEITEN.kunde = ({ id: kid, rechnung }) => {
 };
 
 // ---------- Einstellungen ----------
-SEITEN.mehr = () => ({ titel: 'Einstellungen', inhalt: [[['firma', 'Meine Firma', 'Adresse, Bank, Steuer, Logo'], ['leistungen', 'Meine Arbeiten und Preise', 'Die Knöpfe beim Rechnungschreiben'], ['backup', 'Online-Backup', 'Einmal einrichten, läuft dann von selbst'], ['datei', 'Sicherungsdatei', 'Alles in einer Datei speichern oder zurückholen']]
-  .map(([s, t, u]) => h('button.wahl', { onclick: () => zeige(s) }, h('span', null, h('b', null, t), h('small', null, u)), h('span', null, '›'))), backupZeile()] });
+SEITEN.mehr = () => ({ titel: 'Einstellungen', inhalt: [[['firma', 'Meine Firma', 'Adresse, Bank, Steuer, Logo'], ['leistungen', 'Meine Arbeiten und Preise', 'Die Knöpfe beim Rechnungschreiben'], ['passwort', 'Passwort', 'Damit niemand sonst die Rechnungen sieht'], ['backup', 'Online-Backup', 'Einmal einrichten, läuft dann von selbst'], ['datei', 'Sicherungsdatei', 'Alles in einer Datei speichern oder zurückholen']]
+  .map(([s, t, u]) => h('button.wahl', { onclick: () => zeige(s) }, h('span', null, h('b', null, t), h('small', null, u)), h('span', null, '›'))), backupZeile(), Schloss.info && h('button.breit', { onclick: abfangen(sperren) }, 'Jetzt sperren')] });
 
 const ibanOk = i => /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(i) && [...(i.slice(4) + i.slice(0, 4)).replace(/[A-Z]/g, c => c.charCodeAt(0) - 55)].reduce((r, z) => (r * 10 + +z) % 97, 0) === 1;
 SEITEN.firma = () => {
@@ -315,7 +366,7 @@ SEITEN.firma = () => {
       if (m) return toast(m);
       f.startNr = Math.max(1, Math.floor(f.startNr || 1)); f.dueDays = Math.floor(f.dueDays || 0); f.updatedAt = new Date().toISOString(); Daten.doc.company = f;
       if (!Daten.liste('services').length) [['Innenputz', 'm²'], ['Außenputz', 'm²'], ['Gipsputz glätten', 'm²'], ['Armierungsgewebe einspachteln', 'm²'], ['Eckschienen setzen', 'lfm'], ['Steinteppich verlegen', 'm²'], ['Steinteppich Treppenstufe', 'Stück'], ['Untergrund vorbereiten', 'm²'], ['Arbeitsstunden', 'Std.'], ['Material', 'pauschal'], ['Anfahrt', 'pauschal']].forEach(([text, unit]) => Daten.setzen('services', { id: 'start-' + text, text, unit, price: 0 }));
-      await Daten.speichern(); toast('Gespeichert.'); zeige(neu ? 'start' : 'mehr');
+      await Daten.speichern(); toast('Gespeichert.'); neu && !Schloss.info ? zeige('passwort', { neu: true }) : zeige(neu ? 'start' : 'mehr');
     }) }, 'Speichern')] };
 };
 async function logoLesen(d) { // verkleinern und als JPEG auf weißem Grund ablegen
@@ -348,7 +399,7 @@ SEITEN.backup = () => {
     }) }, an ? 'Prüfen und speichern' : 'Verbinden'),
     an && h('button.breit.rot', { onclick: abfangen(async () => { if (await fragen('Backup ausschalten?', 'Neue Rechnungen werden dann nicht mehr online gesichert. Was schon oben liegt, bleibt dort.', 'Ja, ausschalten', 'rot')) { Daten.lokal.github = null; await Daten._schreiben(); malen(); } }) }, 'Backup ausschalten')] };
 };
-SEITEN.datei = () => ({ titel: 'Sicherungsdatei', zurueck: ['mehr'], menue: 'mehr', inhalt: [h('p', null, 'Zusätzlich zum Online-Backup kann man alles in einer Datei speichern, zum Beispiel für einen USB-Stick.'),
+SEITEN.datei = () => ({ titel: 'Sicherungsdatei', zurueck: ['mehr'], menue: 'mehr', inhalt: [h('p', null, 'Zusätzlich zum Online-Backup kann man alles in einer Datei speichern, zum Beispiel für einen USB-Stick. Diese Datei ist nicht mit dem Passwort geschützt, also gut aufheben.'),
   h('button.haupt.breit', { onclick: abfangen(async () => { const pdfs = {}; let fehlt = 0; for (const r of fertige()) try { pdfs[r.id] = bytesB64(await Daten.pdf(r)); } catch { fehlt++; } herunterladen(`Rechnungen-Sicherung-${isoTag()}.json`, JSON.stringify({ doc: Daten.doc, pdfs }), 'application/json'); if (fehlt) toast(`Gespeichert, aber ${fehlt} PDF-Dateien fehlen auf diesem Gerät.`); }) }, 'Sicherungsdatei speichern'),
   h('h2', null, 'Zurückholen'), h('p', null, 'Vorhandene Rechnungen gehen dabei nicht verloren, beides wird zusammengeführt.'),
   h('input', { type: 'file', accept: '.json,application/json', id: 'f-datei', 'aria-label': 'Sicherungsdatei auswählen', onchange: abfangen(async e => {
@@ -365,4 +416,4 @@ SEITEN.datei = () => ({ titel: 'Sicherungsdatei', zurueck: ['mehr'], menue: 'meh
   if (!window.VORSCHAU && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(console.error);
 })();
 // Beim Wegklicken oder Bildschirm-Aus den angefangenen Entwurf sichern
-document.addEventListener('visibilitychange', () => { if (document.hidden) sichern?.(); else syncBald(1000); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) sichern?.(); else { pausePruefen(); if (!Daten.gesperrt) syncBald(1000); } });

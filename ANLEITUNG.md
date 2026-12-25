@@ -38,6 +38,13 @@ Es gibt zwei Repositorys, die nicht verwechselt werden dürfen:
 3. Mehr → Online-Backup: GitHub-Name, `rechnungen-backup` und den Schlüssel eintragen, „Verbinden“. Das Programm verweigert das Hochladen, wenn das Repository öffentlich ist.
 4. Eine Kontrolle auf github.com: In `rechnungen-backup` muss `daten.json` liegen.
 
+## Passwort
+
+- Einschalten unter Mehr → Passwort. Es verschlüsselt alles, was auf dem Gerät liegt: Kunden, Rechnungen, PDFs und den Backup-Schlüssel. Gefragt wird bei jedem Öffnen und nach 15 Minuten Pause.
+- **Den Wiederherstellungscode aufschreiben und bei dir aufheben.** Damit lässt sich ein neues Passwort festlegen. Sind Passwort und Code weg, bleibt nur „Gerät leeren“ und alles aus dem Online-Backup holen.
+- Das Passwort gilt je Gerät. Die Internetadresse selbst kann jeder öffnen, sieht dort aber nur ein leeres Programm.
+- Nicht vom Passwort geschützt sind heruntergeladene PDFs, die Sicherungsdatei und das Backup auf GitHub. Das Backup schützt die GitHub-Anmeldung, dort am besten die Zwei-Faktor-Anmeldung einschalten.
+
 ## Mit dem Steuerberater klären
 
 - Ist er **Kleinunternehmer** (§ 19)? Schalter unter Mehr → Meine Firma.
@@ -52,7 +59,7 @@ Ausnahme im Programm: Fehlt bei einer Baufirma die USt-IdNr., entsteht ein norma
 ## Warten
 
 - **Ändern:** Datei im Repository `rechnungen` bearbeiten oder neu hochladen. Das Gerät holt die neue Fassung beim nächsten Öffnen mit Internet. Vorhandene Rechnungen bleiben, wie sie sind.
-- **Neues oder verlorenes Gerät:** Adresse öffnen, „Daten aus dem Online-Backup holen“, Zugangsdaten eintragen. Den alten Schlüssel auf GitHub löschen, wenn das Gerät weg ist.
+- **Neues oder verlorenes Gerät:** Adresse öffnen, „Daten aus dem Online-Backup holen“, Zugangsdaten eintragen, wieder ein Passwort einschalten. Den alten Schlüssel auf GitHub löschen, wenn das Gerät weg ist.
 - **Aufbewahren:** Ausgangsrechnungen acht Jahre ab Jahresende. Das Backup-Repository so lange nicht löschen. Einmal im Jahr zusätzlich Mehr → Sicherungsdatei auf einen USB-Stick speichern, darin steckt alles samt PDFs.
 - **Zwei Geräte** gehen auch, die Daten werden zusammengeführt. Neue Rechnungen dann möglichst mit Internet schreiben, sonst kann eine Nummer doppelt vergeben werden (das Programm meldet das).
 

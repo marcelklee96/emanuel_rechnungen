@@ -3,10 +3,49 @@
 const LEER = () => ({ version: 1, company: null, customers: [], services: [], invoices: [] });
 const fertig = r => r && r.status !== 'entwurf';
 
+// ---------- Passwort ----------
+// Ein zufälliger Datenschlüssel (dk) verschlüsselt alles auf dem Gerät. Er selbst liegt nur eingepackt vor:
+// einmal mit dem Passwort, einmal mit dem Wiederherstellungscode. Ohne eines von beiden sind die Daten nicht lesbar.
+const RUNDEN = 600000;
+const Schloss = {
+  info: null, dk: null,
+  async _schluessel(wort, salz) {
+    const k = await crypto.subtle.importKey('raw', textBytes(wort), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: salz, iterations: RUNDEN }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  },
+  async zu(bytes, dk = this.dk) { if (!dk || !bytes) return bytes; const iv = crypto.getRandomValues(new Uint8Array(12)); return { iv, ct: new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, dk, bytes)) }; },
+  async auf(v, dk = this.dk) { return v?.ct ? new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: v.iv }, dk, v.ct)) : v; },
+  async zuJson(o, dk = this.dk) { return dk ? this.zu(textBytes(JSON.stringify(o)), dk) : o; },
+  async aufJson(v) { return v?.ct ? JSON.parse(new TextDecoder().decode(await this.auf(v))) : v; },
+  async _einpacken(roh, wort) { const salz = crypto.getRandomValues(new Uint8Array(16)); return { salz, ...await this.zu(roh, await this._schluessel(wort, salz)) }; },
+  async _auspacken(p, wort) { try { return await this.auf(p, await this._schluessel(wort, p.salz)); } catch { return null; } }, // null = falsch
+  _dk: roh => crypto.subtle.importKey('raw', roh, 'AES-GCM', false, ['encrypt', 'decrypt']),
+  passwort: t => t.normalize('NFC').trim(),
+  code: t => t.toUpperCase().replace(/[^A-Z0-9]/g, ''),
+  neuerCode() { const z = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return [...crypto.getRandomValues(new Uint8Array(20))].map(b => z[b % 32]).join('').replace(/(.{5})(?=.)/g, '$1-'); },
+
+  async einschalten(pw, code) {
+    const roh = crypto.getRandomValues(new Uint8Array(32));
+    await Daten.umstellen({ id: crypto.randomUUID(), pw: await this._einpacken(roh, this.passwort(pw)), code: await this._einpacken(roh, this.code(code)) }, await this._dk(roh));
+  },
+  async entsperren(pw) {
+    const roh = await this._auspacken(this.info.pw, this.passwort(pw)); if (!roh) return false;
+    this.dk = await this._dk(roh); await Daten._oeffnen(); return true;
+  },
+  async neuesPasswort(alt, neu, mitCode) { // alt = bisheriges Passwort oder Wiederherstellungscode
+    const roh = await this._auspacken(mitCode ? this.info.code : this.info.pw, mitCode ? this.code(alt) : this.passwort(alt)); if (!roh) return false;
+    const info = { ...this.info, pw: await this._einpacken(roh, this.passwort(neu)) };
+    await new Promise((ok, no) => { const t = Daten._db.transaction('kv', 'readwrite'); t.objectStore('kv').put(info, 'schloss'); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); });
+    this.info = info; if (Daten.gesperrt) { this.dk = await this._dk(roh); await Daten._oeffnen(); } return true;
+  },
+  async ausschalten(pw) { if (!await this._auspacken(this.info.pw, this.passwort(pw))) return false; await Daten.umstellen(null, null); return true; },
+  geraetLeeren() { return new Promise((ok, no) => { const t = Daten._db.transaction(['kv', 'pdf'], 'readwrite'); t.objectStore('kv').clear(); t.objectStore('pdf').clear(); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); }); },
+};
+
 const Daten = {
   doc: LEER(),
   lokal: { github: null, letzterSync: null, offen: false, fernSha: null }, // bleibt nur auf diesem Gerät
-  fluechtig: false, _db: null, _pdf: new Map(),
+  fluechtig: false, gesperrt: false, _db: null, _pdf: new Map(), _rev: 0, _kette: Promise.resolve(),
 
   async laden() {
     if (window.VORSCHAU) { this.doc = window.VORSCHAU; this.fluechtig = true; return; }
@@ -16,25 +55,60 @@ const Daten = {
         q.onupgradeneeded = () => { q.result.createObjectStore('kv'); q.result.createObjectStore('pdf'); };
         q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
       });
-      this.doc = await this._get('kv', 'daten') || LEER();
-      Object.assign(this.lokal, await this._get('kv', 'lokal'));
+      Schloss.info = await this._get('kv', 'schloss') || null;
+      if (Schloss.info) this.gesperrt = true; else await this._oeffnen();
       navigator.storage?.persist?.();
     } catch (e) { console.error(e); this.fluechtig = true; }
   },
   _get(st, k) { return new Promise((ok, no) => { const q = this._db.transaction(st).objectStore(st).get(k); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); },
 
-  // Schreibt alles in einem Schritt. Änderungen aus einem zweiten Fenster werden dabei zusammengeführt.
-  _schreiben(pdfs = []) {
-    pdfs.forEach(([id, b]) => this.fluechtig && this._pdf.set(id, b));
-    if (this.fluechtig) return Promise.resolve();
+  // Alle Schreibvorgänge laufen nacheinander. Änderungen aus einem zweiten Fenster werden zusammengeführt.
+  _schreiben(pdfs = []) { return this._reihe(() => this._schreib(pdfs)); },
+  _reihe(f) { const p = this._kette.then(f); this._kette = p.catch(() => {}); return p; },
+  async _schreib(pdfs) {
+    if (this.gesperrt) throw new Error('Das Programm ist gesperrt.');
+    if (this.fluechtig) { pdfs.forEach(([id, b]) => this._pdf.set(id, b)); return; }
+    const zuPdf = await Promise.all(pdfs.map(async ([id, b]) => [id, await Schloss.zu(b)]));
+    for (;;) {
+      const rev = await this._get('kv', 'rev') || 0;
+      if (rev !== this._rev) {
+        // In einem anderen Fenster wurde das Passwort ein- oder ausgeschaltet: neu laden statt falsch zu speichern
+        if ((await this._get('kv', 'schloss'))?.id !== Schloss.info?.id) { location.reload(); await new Promise(() => {}); }
+        this.doc = zusammen(this.doc, await Schloss.aufJson(await this._get('kv', 'daten')));
+        this._rev = rev;
+      }
+      const daten = await Schloss.zuJson(this.doc), lokal = await Schloss.zuJson(this.lokal);
+      if (await this._tausch(rev, t => { t.objectStore('kv').put(daten, 'daten'); t.objectStore('kv').put(lokal, 'lokal'); for (const [id, b] of zuPdf) t.objectStore('pdf').put(b, id); })) return;
+    }
+  },
+  // Schreibt nur, wenn seit "rev" niemand anderes geschrieben hat
+  _tausch(rev, f) {
     return new Promise((ok, no) => {
-      const t = this._db.transaction(['kv', 'pdf'], 'readwrite'), kv = t.objectStore('kv'), q = kv.get('daten');
-      q.onsuccess = () => {
-        this.doc = zusammen(this.doc, q.result);
-        kv.put(this.doc, 'daten'); kv.put(this.lokal, 'lokal');
-        for (const [id, b] of pdfs) t.objectStore('pdf').put(b, id);
-      };
-      t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error || new Error('Speichern fehlgeschlagen'));
+      const t = this._db.transaction(['kv', 'pdf'], 'readwrite'), kv = t.objectStore('kv'), q = kv.get('rev'); let gut = false;
+      q.onsuccess = () => { if ((q.result || 0) !== rev) return; gut = true; kv.put(rev + 1, 'rev'); f(t); };
+      t.oncomplete = () => { if (gut) this._rev = rev + 1; ok(gut); }; t.onerror = t.onabort = () => no(t.error || new Error('Speichern fehlgeschlagen'));
+    });
+  },
+  async _oeffnen() { // Daten in den Speicher holen (nach dem Entsperren oder ohne Passwort)
+    this._rev = await this._get('kv', 'rev') || 0;
+    this.doc = await Schloss.aufJson(await this._get('kv', 'daten')) || LEER();
+    Object.assign(this.lokal, await Schloss.aufJson(await this._get('kv', 'lokal')));
+    this.gesperrt = false;
+  },
+  // Stellt alles auf dem Gerät auf verschlüsselt (info gesetzt) oder unverschlüsselt (info null) um, in einem Schritt
+  umstellen(info, dk) {
+    return this._reihe(async () => {
+      for (;;) {
+        const rev = await this._get('kv', 'rev') || 0;
+        if (rev !== this._rev) { this.doc = zusammen(this.doc, await Schloss.aufJson(await this._get('kv', 'daten'))); this._rev = rev; }
+        const alle = await new Promise((ok, no) => { const l = [], q = this._db.transaction('pdf').objectStore('pdf').openCursor(); q.onsuccess = () => { const c = q.result; if (!c) return ok(l); l.push([c.key, c.value]); c.continue(); }; q.onerror = () => no(q.error); });
+        const neu = await Promise.all(alle.map(async ([id, v]) => [id, await Schloss.zu(await Schloss.auf(v), dk)]));
+        const daten = await Schloss.zuJson(this.doc, dk), lokal = await Schloss.zuJson(this.lokal, dk);
+        if (await this._tausch(rev, t => {
+          const kv = t.objectStore('kv'); info ? kv.put(info, 'schloss') : kv.delete('schloss');
+          kv.put(daten, 'daten'); kv.put(lokal, 'lokal'); for (const [id, v] of neu) t.objectStore('pdf').put(v, id);
+        })) { Schloss.info = info; Schloss.dk = dk; return; }
+      }
     });
   },
   async speichern(pdfs) { this.lokal.offen = true; await this._schreiben(pdfs); syncBald(); },
@@ -47,7 +121,7 @@ const Daten = {
   liste(n) { return this.doc[n].filter(x => !x.deleted); },
 
   async pdf(r) {
-    const da = this.fluechtig ? this._pdf.get(r.id) : await this._get('pdf', r.id);
+    const da = this.fluechtig ? this._pdf.get(r.id) : await Schloss.auf(await this._get('pdf', r.id));
     if (da) return da;
     if (r.pdfPath && this.lokal.github) { // neues Gerät: aus dem Backup holen
       const b = new Uint8Array(await (await gh('contents/' + pfad(r.pdfPath), { raw: true })).arrayBuffer());
@@ -104,7 +178,7 @@ async function blobSha(b) {
 const pdfName = r => `${r.number} ${r.customer.name.replace(/[^\p{L}\p{N} .&-]/gu, '').trim().slice(0, 60)}.pdf`;
 
 async function pdfHochladen(r) {
-  const b = await Daten._get('pdf', r.id); if (!b) return false;
+  const b = await Schloss.auf(await Daten._get('pdf', r.id)); if (!b) return false;
   const basis = `Rechnungen/${r.date.slice(0, 4)}/${pdfName(r)}`;
   for (const p of [basis, basis.replace('.pdf', ` (${r.id.slice(0, 6)}).pdf`)]) {
     try { await gh('contents/' + pfad(p), { body: { message: 'Rechnung ' + r.number, content: bytesB64(b) } }); }
@@ -120,7 +194,7 @@ async function pdfHochladen(r) {
 
 const Sync = { laeuft: null, fehler: null, melden: () => {} };
 function sync() {
-  if (!Daten.lokal.github || Daten.fluechtig) return Promise.resolve();
+  if (!Daten.lokal.github || Daten.fluechtig || Daten.gesperrt) return Promise.resolve();
   if (Sync.laeuft) return Sync.laeuft;
   Sync.laeuft = _sync().then(() => { Sync.fehler = null; }, e => { Sync.fehler = e.message; throw e; }).finally(() => { Sync.laeuft = null; Sync.melden(); });
   Sync.melden(); return Sync.laeuft;
