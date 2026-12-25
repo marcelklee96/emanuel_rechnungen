@@ -64,7 +64,7 @@ function malen(oben) {
   if (!angemeldet()) jetzt = ['login']; else
   if (Daten.sitzung.pwNeu) jetzt = ['pwPflicht'];
   const s = SEITEN[jetzt[0]](jetzt[1]);
-  $('#kopf').replaceChildren(h('div', null, s.zurueck && h('button', { onclick: () => zeige(...s.zurueck) }, '‹ Zurück'), h('h1', null, s.titel)));
+  $('#kopf').replaceChildren(h('div', null, s.zurueck && h('button', { onclick: () => zeige(...s.zurueck) }, '‹ Zurück'), h('h1', null, s.titel), angemeldet() && !window.VORSCHAU && ['start', 'mehr'].includes(jetzt[0]) && h('button', { onclick: abfangen(abmelden) }, 'Abmelden')));
   $('#app').replaceChildren(...s.inhalt.flat(3).filter(Boolean));
   $('#menue').replaceChildren(...(s.ohneMenue ? [] : [['start', 'Start'], ['rechnungen', 'Rechnungen'], ['kunden', 'Kunden'], ['mehr', 'Mehr']].map(([n, t]) => h('button', { onclick: () => zeige(n), 'aria-current': (s.menue || jetzt[0]) === n && 'page' }, icon(n), h('span', null, t)))));
   if (oben) scrollTo(0, 0);
