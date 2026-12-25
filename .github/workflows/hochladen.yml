@@ -1,0 +1,28 @@
+# Stellt das Programm bei jeder Änderung auf Firebase Hosting online.
+# Braucht einmalig das Secret FIREBASE_SERVICE_ACCOUNT (siehe ANLEITUNG.md). Ohne das Secret passiert nichts.
+name: Auf Firebase hochladen
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hochladen
+  cancel-in-progress: true
+jobs:
+  hochladen:
+    runs-on: ubuntu-latest
+    env:
+      ZUGANG_DA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+    steps:
+      - if: env.ZUGANG_DA != 'true'
+        run: echo "::notice::Das Secret FIREBASE_SERVICE_ACCOUNT fehlt noch. Es wurde nichts hochgeladen."
+      - if: env.ZUGANG_DA == 'true'
+        uses: actions/checkout@v4
+      - if: env.ZUGANG_DA == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: rechnungenxxl
+          channelId: live

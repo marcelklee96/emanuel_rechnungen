@@ -52,7 +52,15 @@ async function zeige(name, arg, ersetzen) {
   malen(true);
 }
 addEventListener('popstate', async e => { await sichern?.(); sichern = null; $('#dlg').open && $('#dlg').close(); jetzt = e.state?.s || ['start']; malen(true); });
+// Nach einem Umzug zeigt die alte Adresse nur noch den Weg zur neuen (neueAdresse in config.js)
+const umgezogen = () => { try { return !window.VORSCHAU && !!CFG.neueAdresse && new URL(CFG.neueAdresse).origin !== location.origin; } catch { return false; } };
+SEITEN.umzug = () => ({ titel: 'Neue Adresse', ohneMenue: true, inhalt: [h('div.marke', null, h('img', { src: 'icon-192.png', alt: '', width: 84, height: 84 }), h('p', null, 'Das Programm ist umgezogen')),
+  angemeldet() && Daten.ungesichert() > 0 && h('div.hinweis.rot', null, 'Auf diesem Gerät liegt noch etwas, das nicht online gesichert ist. Bitte erst mit Internet auf „Jetzt sichern“ tippen.', backupZeile()),
+  h('p', null, 'Die Rechnungen sind alle noch da. Bitte ab jetzt die neue Adresse benutzen und sich dort einmal mit E-Mail und Passwort anmelden.'),
+  h('a.knopf.haupt.breit', { href: CFG.neueAdresse }, 'Zur neuen Adresse'), h('p.leisetext', null, CFG.neueAdresse),
+  h('p', null, 'Danach das alte Symbol vom Startbildschirm löschen und die neue Seite dort ablegen.')] });
 function malen(oben) {
+  if (umgezogen()) jetzt = ['umzug']; else
   if (!angemeldet()) jetzt = ['login'];
   const s = SEITEN[jetzt[0]](jetzt[1]);
   $('#kopf').replaceChildren(h('div', null, s.zurueck && h('button', { onclick: () => zeige(...s.zurueck) }, '‹ Zurück'), h('h1', null, s.titel)));

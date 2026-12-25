@@ -3,4 +3,6 @@
 window.FIREBASE = {
   apiKey: 'AIzaSyBuY4t7W6HUI7PLZ8dO2SfzEc-3Gdyofq4',
   projectId: 'rechnungenxxl',
+  // Nur nach einem Umzug ausfüllen: Unter jeder anderen Adresse erscheint dann nur noch der Hinweis auf diese.
+  neueAdresse: '',
 };
