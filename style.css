@@ -18,13 +18,16 @@ h2 { font-size: 1.15rem; font-weight: 700; margin: 1.8rem 0 .7rem; }
 p { margin: .4rem 0 .8rem; }
 
 /* Knöpfe */
-button { font: inherit; font-weight: 650; min-height: 58px; border-radius: 16px; border: 2px solid var(--rand); background: #fff; color: var(--blau2); padding: .5rem 1.1rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; text-align: center; transition: transform .08s, background .15s; }
-button.haupt { background: var(--blau); border-color: var(--blau); color: #fff; box-shadow: 0 2px 4px #0d5a6833, 0 8px 20px #0d5a6826; }
-button.haupt:hover { background: var(--blau2); }
+button, a.knopf { font: inherit; font-weight: 650; min-height: 58px; border-radius: 16px; border: 2px solid var(--rand); background: #fff; color: var(--blau2); padding: .5rem 1.1rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; text-align: center; transition: transform .08s, background .15s; }
+button.haupt, a.haupt { background: var(--blau); border-color: var(--blau); color: #fff; box-shadow: 0 2px 4px #0d5a6833, 0 8px 20px #0d5a6826; }
+button.haupt:hover, a.haupt:hover { background: var(--blau2); }
 button.riesig { width: 100%; min-height: 92px; font-size: 1.45rem; border-radius: 22px; }
-button.breit { width: 100%; margin-top: .7rem; }
+button.breit, a.breit { width: 100%; margin-top: .7rem; }
 button.rot { border-color: #e2b6b1; color: var(--rot); }
 button.leise { color: var(--text); font-weight: 600; }
+a.knopf { text-decoration: none; }
+.schrittliste { padding-left: 1.3rem; margin: 0 0 .6rem; }
+.schrittliste li { margin-bottom: .6rem; overflow-wrap: anywhere; }
 button:active { transform: scale(.985); }
 button:disabled { opacity: .5; }
 :focus-visible { outline: 4px solid var(--gelb); outline-offset: 2px; box-shadow: 0 0 0 2px var(--text); }

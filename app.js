@@ -312,8 +312,17 @@ SEITEN.rechnung = arg => {
     h('button.haupt.riesig', { onclick: nurEcht(async () => {
       const f = await datei();
       if (handy) { try { await navigator.share({ files: [f], title: betreff, text }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
-      laden(f); const m = `mailto:${encodeURIComponent(k.email || '').replace('%40', '@')}?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(text)}`;
-      if (await fragen('Rechnung ist gespeichert', `Die Datei „${f.name}“ liegt jetzt im Ordner Downloads. In der E-Mail bitte auf die Büroklammer klicken und diese Datei anhängen.`, 'E-Mail öffnen', 'haupt', 'Schließen')) location.href = m;
+      laden(f);
+      // Am PC kann eine Webseite keinen Anhang in die E-Mail legen. Also: Datei speichern, E-Mail vorbereitet öffnen, Datei hineinziehen.
+      const an = k.email || '', q = t => encodeURIComponent(t), d = $('#dlg'), zu = () => d.close();
+      const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${q(an)}&su=${q(betreff)}&body=${q(text)}`, mailto = `mailto:${q(an).replace('%40', '@')}?subject=${q(betreff)}&body=${q(text)}`;
+      d.replaceChildren(h('h2', null, 'Das PDF ist gespeichert'),
+        h('ol.schrittliste', null, h('li', null, 'Unten auf ', h('b', null, 'Gmail öffnen'), ' klicken. Die E-Mail ist schon vorbereitet.'),
+          h('li', null, 'Die Datei ', h('b', null, f.name), ' aus dem Ordner Downloads in die E-Mail ziehen. Oder in Gmail auf die Büroklammer klicken und sie dort auswählen.'),
+          h('li', null, !an && 'Die E-Mail-Adresse des Kunden eintragen und ', 'Auf Senden klicken.')),
+        h('a.knopf.haupt.breit', { href: gmail, target: '_blank', rel: 'noopener', onclick: zu }, 'Gmail öffnen'),
+        h('a.knopf.breit', { href: mailto, onclick: zu }, 'Anderes Mailprogramm öffnen'), h('button.breit.leise', { onclick: zu }, 'Schließen'));
+      d.oncancel = null; d.showModal();
     }) }, 'An Kunden schicken'),
     h('button.breit', { onclick: nurEcht(async () => { const f = await datei(); if (handy) { const u = URL.createObjectURL(f); if (!window.open(u, '_blank')) laden(f); } else laden(f); }) }, 'PDF ansehen und drucken'),
     !eRechnungMoeglich(r) && h('div.hinweis', null, 'Diese Rechnung ist ein normales PDF ohne E-Rechnung, weil beim Kunden die USt-IdNr. fehlte.'),
