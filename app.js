@@ -61,7 +61,8 @@ SEITEN.umzug = () => ({ titel: 'Neue Adresse', ohneMenue: true, inhalt: [h('div.
   h('p', null, 'Danach das alte Symbol vom Startbildschirm löschen und die neue Seite dort ablegen.')] });
 function malen(oben) {
   if (umgezogen()) jetzt = ['umzug']; else
-  if (!angemeldet()) jetzt = ['login'];
+  if (!angemeldet()) jetzt = ['login']; else
+  if (Daten.sitzung.pwNeu) jetzt = ['pwPflicht'];
   const s = SEITEN[jetzt[0]](jetzt[1]);
   $('#kopf').replaceChildren(h('div', null, s.zurueck && h('button', { onclick: () => zeige(...s.zurueck) }, '‹ Zurück'), h('h1', null, s.titel)));
   $('#app').replaceChildren(...s.inhalt.flat(3).filter(Boolean));
@@ -121,7 +122,7 @@ SEITEN.login = () => {
     formular(async () => {
       meld.textContent = '';
       try { await Daten.anmelden(o.email || '', o.pw || ''); } catch (e) { meld.textContent = e.message; return; }
-      await sync().catch(() => {}); jetzt = ['start']; malen(true);
+      SEITEN.pwPflicht.alt = o.pw; await sync().catch(() => {}); jetzt = ['start']; malen(true);
     }, h('div.karte', null, feld(o, 'email', 'E-Mail-Adresse', { typ: 'email', autocomplete: 'username', autocapitalize: 'none' }), pwFeld(o, 'pw', 'Passwort', 'current-password'), zeigHaken(), meld), h('button.haupt.riesig', { type: 'submit' }, 'Anmelden')),
     h('button.breit.leise', { onclick: abfangen(async () => {
       if (!o.email) return toast('Bitte oben zuerst die E-Mail-Adresse eintragen.');
@@ -129,6 +130,17 @@ SEITEN.login = () => {
       try { await Konto.passwortMail(o.email); } catch (e) { if (e.code !== 'EMAIL_NOT_FOUND') throw e; }
       toast('Die E-Mail ist unterwegs, falls es das Konto gibt. Bitte auch im Spam-Ordner nachsehen.');
     }) }, 'Passwort vergessen?')] };
+};
+// Nach einem Start- oder Ersatzpasswort vom Admin geht es erst mit einem eigenen Passwort weiter (die Regeln in Firebase sperren bis dahin die Daten)
+SEITEN.pwPflicht = () => {
+  const o = {}, s = Daten.sitzung, alt = SEITEN.pwPflicht.alt, meld = h('p.fehler', { role: 'alert' });
+  const weiter = async f => { meld.textContent = ''; try { await f(); } catch (e) { meld.textContent = e.code === 'PERMISSION_DENIED' ? 'Das Passwort ist geändert, aber die Freigabe hat nicht geklappt. Bitte dem Admin Bescheid geben.' : e.message; if (s.pwErledigt) malen(); return; } SEITEN.pwPflicht.alt = null; toast('Das neue Passwort gilt ab jetzt.'); await sync().catch(() => {}); jetzt = ['start']; malen(true); };
+  return { titel: 'Eigenes Passwort', ohneMenue: true, inhalt: [h('div.marke', null, h('img', { src: 'icon-192.png', alt: '', width: 84, height: 84 }), h('p', null, 'Bitte ein eigenes Passwort festlegen')),
+    s.pwErledigt ? [h('p', null, 'Das neue Passwort ist gespeichert. Es fehlt nur noch die Freigabe.'), meld, h('button.haupt.riesig', { onclick: abfangen(() => weiter(() => Konto.freigeben())) }, 'Weiter')]
+      : [h('p', null, 'Das bisherige Passwort war nur für den Anfang gedacht. Bitte jetzt ein eigenes aussuchen, das sonst niemand kennt. Danach geht es normal weiter.'),
+        formular(async () => { if (!passwortOk(o.neu, o.neu2)) return; await weiter(() => Konto.passwortAendern(alt || o.alt || '', o.neu)); },
+          h('div.karte', null, !alt && pwFeld(o, 'alt', 'Bisheriges Passwort', 'current-password'), pwFeld(o, 'neu', 'Neues Passwort', 'new-password'), pwFeld(o, 'neu2', 'Neues Passwort wiederholen', 'new-password'), zeigHaken(), meld), h('button.haupt.riesig', { type: 'submit' }, 'Passwort speichern'))],
+    h('button.breit.leise', { onclick: abfangen(abmelden) }, 'Abmelden')] };
 };
 async function abmelden() {
   await sichern?.(); sichern = null;
@@ -155,7 +167,7 @@ SEITEN.benutzer = () => {
 };
 SEITEN.benutzerNeu = () => {
   const o = {};
-  return { titel: 'Neuer Benutzer', zurueck: ['benutzer'], menue: 'mehr', inhalt: [h('p', null, 'Der Benutzer bekommt ein eigenes Konto mit eigenen Kunden und Rechnungen. Das Startpasswort gibst du ihm persönlich, er kann es später ändern.'),
+  return { titel: 'Neuer Benutzer', zurueck: ['benutzer'], menue: 'mehr', inhalt: [h('p', null, 'Der Benutzer bekommt ein eigenes Konto mit eigenen Kunden und Rechnungen. Das Startpasswort gibst du ihm persönlich. Bei der ersten Anmeldung muss er es durch ein eigenes ersetzen.'),
     formular(async () => {
       if (!o.name || !o.email) return toast('Bitte Name und E-Mail-Adresse eintragen.');
       if ((o.pw || '').length < 6) return toast('Das Startpasswort braucht mindestens 6 Zeichen.');
@@ -164,14 +176,25 @@ SEITEN.benutzerNeu = () => {
 };
 SEITEN.benutzerEins = uid => {
   const n = SEITEN.benutzer.liste?.find(x => x.uid === uid); if (!n) return SEITEN.benutzer();
-  return { titel: n.name || n.email, zurueck: ['benutzer'], menue: 'mehr', inhalt: [h('div.karte', null, h('b', null, n.name), h('p', null, n.email), h('p', null, h('b.pille.' + (n.aktiv ? 'status-bezahlt' : 'status-spaet'), null, n.aktiv ? 'aktiv' : 'gesperrt'))),
+  return { titel: n.name || n.email, zurueck: ['benutzer'], menue: 'mehr', inhalt: [h('div.karte', null, h('b', null, n.name), h('p', null, n.email), h('p', null, h('b.pille.' + (n.aktiv ? 'status-bezahlt' : 'status-spaet'), null, n.aktiv ? 'aktiv' : 'gesperrt'), n.pwNeu && ' ', n.pwNeu && h('b.pille.status-offen', null, 'muss noch ein eigenes Passwort festlegen'))),
     h('button.haupt.breit', { onclick: abfangen(async () => { await Daten.kontoWechseln(uid, n.name || n.email); zeige('start'); }) }, 'Seine Rechnungen ansehen'),
+    h('button.breit', { onclick: () => zeige('benutzerPw', uid) }, 'Neues Passwort setzen'),
     h('button.breit', { onclick: abfangen(async () => { await Konto.passwortMail(n.email); toast('E-Mail zum Ändern des Passworts ist unterwegs.'); }) }, 'E-Mail für neues Passwort schicken'),
     h('button.breit' + (n.aktiv ? '.rot' : ''), { onclick: abfangen(async () => {
       if (n.aktiv && !await fragen('Benutzer sperren?', 'Er kommt dann nicht mehr an seine Online-Daten. Gelöscht wird nichts, und es lässt sich jederzeit wieder freigeben.', 'Ja, sperren', 'rot')) return;
       n.aktiv = !n.aktiv; await Verwaltung.setzen(n); malen();
     }) }, n.aktiv ? 'Benutzer sperren' : 'Wieder freigeben'),
     h('p.leisetext', null, 'Ganz löschen lässt sich ein Konto nur in der Firebase-Konsole.')] };
+};
+
+SEITEN.benutzerPw = uid => {
+  const n = SEITEN.benutzer.liste?.find(x => x.uid === uid); if (!n) return SEITEN.benutzer();
+  const o = {};
+  return { titel: 'Neues Passwort', zurueck: ['benutzerEins', uid], menue: 'mehr', inhalt: [h('p', null, `Du legst ein neues Passwort für ${n.name || n.email} fest und gibst es persönlich weiter. Das alte gilt dann nicht mehr. Bei der nächsten Anmeldung muss es durch ein eigenes ersetzt werden.`),
+    formular(async () => {
+      if ((o.pw || '').length < 6) return toast('Das Passwort braucht mindestens 6 Zeichen.');
+      await Verwaltung.passwortSetzen(n, o.pw); toast('Das neue Passwort ist gesetzt.'); zeige('benutzerEins', uid);
+    }, h('div.karte', null, feld(o, 'pw', 'Neues Passwort', { autocapitalize: 'none', autocomplete: 'off' })), h('button.haupt.riesig', { type: 'submit' }, 'Passwort setzen'))] };
 };
 
 // ---------- Start ----------

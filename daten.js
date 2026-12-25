@@ -16,6 +16,7 @@ const FEHLERTEXT = {
   USER_DISABLED: 'Dieses Konto ist gesperrt.', TOO_MANY_ATTEMPTS_TRY_LATER: 'Zu viele Versuche. Bitte später noch einmal probieren.',
   EMAIL_EXISTS: 'Für diese E-Mail-Adresse gibt es schon ein Konto.', WEAK_PASSWORD: 'Das Passwort braucht mindestens 6 Zeichen.',
   OPERATION_NOT_ALLOWED: 'In Firebase ist die Anmeldung mit E-Mail und Passwort nicht eingeschaltet.', ADMIN_ONLY_OPERATION: 'In Firebase ist das Anlegen neuer Konten ausgeschaltet.',
+  KEIN_SCHLUESSEL: 'Für dieses Konto kann das Passwort gerade nicht direkt gesetzt werden. Das geht erst, nachdem sich der Benutzer einmal mit der aktuellen Fassung angemeldet hat. Bis dahin hilft die E-Mail für ein neues Passwort.',
   PERMISSION_DENIED: 'Kein Zugriff. Das Konto ist gesperrt oder noch nicht freigeschaltet.', RESOURCE_EXHAUSTED: 'Das kostenlose Tageskontingent ist aufgebraucht. Morgen geht es wieder.',
 };
 class NetzFehler extends Error { constructor(status, code, text) { super(text); this.status = status; this.code = code; } }
@@ -40,9 +41,38 @@ const schreibe = writes => fs(':commit', { writes });
 // ---------- Anmeldung ----------
 const Konto = {
   _neu: null,
-  async pruefen(email, pw) { // gibt eine frische Sitzung zurück, speichert aber nichts
+  // Bei Firebase liegt nie das getippte Passwort, sondern ein daraus errechneter Schlüssel. Den kann der Benutzer für den Admin
+  // hinterlegen, damit der ein neues Passwort setzen kann, ohne dass irgendwo ein lesbares Passwort steht.
+  async schluessel(email, pw) {
+    const t = new TextEncoder(), roh = await crypto.subtle.importKey('raw', t.encode(pw), 'PBKDF2', false, ['deriveBits']);
+    return 'k1.' + bytesB64(new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: t.encode('rechnungen|' + email.trim().toLowerCase()), iterations: 100000 }, roh, 256)));
+  },
+  async _an(email, pw) {
     const a = await netz(`${AUTH}signInWithPassword?key=${CFG.apiKey}`, { email: email.trim(), password: pw, returnSecureToken: true });
     return { uid: a.localId, email: a.email, token: a.idToken, refresh: a.refreshToken, bis: Date.now() + a.expiresIn * 1000 };
+  },
+  async _setzen(token, k) { // geht nur kurz nach einer Anmeldung
+    const a = await netz(`${AUTH}update?key=${CFG.apiKey}`, { idToken: token, password: k, returnSecureToken: true });
+    return { token: a.idToken, refresh: a.refreshToken, bis: Date.now() + a.expiresIn * 1000 };
+  },
+  async pruefen(email, pw) { // gibt eine frische Sitzung zurück, speichert aber nichts
+    const k = await this.schluessel(email, pw); let s;
+    try { s = await this._an(email, k); }
+    catch (e) { // Passwort stammt noch aus der Zeit vor dem Schlüssel oder aus einer Passwort-E-Mail: einmal umstellen
+      if (e.code !== 'INVALID_LOGIN_CREDENTIALS' && e.code !== 'INVALID_PASSWORD') throw e;
+      s = await this._an(email, pw);
+      try { Object.assign(s, await this._setzen(s.token, k)); } catch { /* dann beim nächsten Mal */ }
+    }
+    return { s, k };
+  },
+  async freigeben() { // Schlüssel für den Admin hinterlegen und die Pflicht zum neuen Passwort abhaken
+    const s = Daten.sitzung; if (!s || s.admin || !(s.offen || s.pwErledigt)) return;
+    const w = [];
+    if (s.offen) w.push({ update: { name: fsName('schluessel/' + s.uid), fields: { k: { stringValue: s.offen } } } });
+    if (s.pwErledigt) w.push({ update: { name: fsName('nutzer/' + s.uid), fields: { pwNeu: { booleanValue: false } } }, updateMask: { fieldPaths: ['pwNeu'] }, currentDocument: { exists: true } });
+    await schreibe(w);
+    if (s.pwErledigt) s.pwNeu = false;
+    delete s.offen; delete s.pwErledigt; await Daten._sitzungSpeichern();
   },
   token() { // gültiges Zugangs-Token, wird bei Bedarf still erneuert
     const s = Daten.sitzung;
@@ -62,9 +92,13 @@ const Konto = {
   },
   passwortMail: email => netz(`${AUTH}sendOobCode?key=${CFG.apiKey}`, { requestType: 'PASSWORD_RESET', email: email.trim() }),
   async passwortAendern(alt, neu) {
-    const s = await this.pruefen(Daten.sitzung.email, alt);
-    const a = await netz(`${AUTH}update?key=${CFG.apiKey}`, { idToken: s.token, password: neu, returnSecureToken: true });
-    Object.assign(Daten.sitzung, { token: a.idToken, refresh: a.refreshToken, bis: Date.now() + a.expiresIn * 1000 }); await Daten._sitzungSpeichern();
+    const d = Daten.sitzung;
+    if (alt === neu) throw new Error('Das neue Passwort muss ein anderes sein als das bisherige.');
+    const { s } = await this.pruefen(d.email, alt), k = await this.schluessel(d.email, neu);
+    Object.assign(d, await this._setzen(s.token, k));
+    if (!d.admin) { d.offen = k; if (d.pwNeu) d.pwErledigt = true; }
+    await Daten._sitzungSpeichern();
+    try { await this.freigeben(); } catch (e) { if (d.pwNeu) throw e; } // sonst holt der nächste Abgleich das nach
   },
 };
 
@@ -72,14 +106,28 @@ const Konto = {
 const Verwaltung = {
   async liste() {
     const a = await fs('/nutzer?pageSize=300');
-    return (a.documents || []).map(d => ({ uid: d.name.split('/').pop(), email: d.fields?.email?.stringValue || '', name: d.fields?.name?.stringValue || '', aktiv: d.fields?.aktiv?.booleanValue === true }));
+    return (a.documents || []).map(d => ({ uid: d.name.split('/').pop(), email: d.fields?.email?.stringValue || '', name: d.fields?.name?.stringValue || '', aktiv: d.fields?.aktiv?.booleanValue === true, pwNeu: d.fields?.pwNeu?.booleanValue === true }));
   },
-  setzen: n => schreibe([{ update: { name: fsName('nutzer/' + n.uid), fields: { email: { stringValue: n.email }, name: { stringValue: n.name }, aktiv: { booleanValue: !!n.aktiv } } } }]),
-  async anlegen(name, email, pw) {
-    let uid;
-    try { uid = (await netz(`${AUTH}signUp?key=${CFG.apiKey}`, { email: email.trim(), password: pw, returnSecureToken: true })).localId; }
-    catch (e) { if (e.code !== 'EMAIL_EXISTS') throw e; try { uid = (await Konto.pruefen(email, pw)).uid; } catch { throw e; } } // halb angelegtes Konto fertig machen
-    const n = { uid, email: email.trim().toLowerCase(), name, aktiv: true }; await this.setzen(n); return n;
+  _doc: n => ({ update: { name: fsName('nutzer/' + n.uid), fields: { email: { stringValue: n.email }, name: { stringValue: n.name }, aktiv: { booleanValue: !!n.aktiv }, pwNeu: { booleanValue: !!n.pwNeu } } } }),
+  _schluessel: (uid, k, k2) => ({ update: { name: fsName('schluessel/' + uid), fields: { k: { stringValue: k }, ...(k2 && { k2: { stringValue: k2 } }) } } }),
+  setzen(n) { return schreibe([this._doc(n)]); },
+  async anlegen(name, email, pw) { // der Benutzer muss das Startpasswort bei der ersten Anmeldung ersetzen
+    const k = await Konto.schluessel(email, pw); let uid;
+    try { uid = (await netz(`${AUTH}signUp?key=${CFG.apiKey}`, { email: email.trim(), password: k, returnSecureToken: true })).localId; }
+    catch (e) { if (e.code !== 'EMAIL_EXISTS') throw e; try { uid = (await Konto.pruefen(email, pw)).s.uid; } catch { throw e; } } // halb angelegtes Konto fertig machen
+    const n = { uid, email: email.trim().toLowerCase(), name, aktiv: true, pwNeu: true }; await schreibe([this._doc(n), this._schluessel(uid, k)]); return n;
+  },
+  async passwortSetzen(n, pw) { // meldet sich mit dem hinterlegten Schlüssel kurz als der Benutzer an und setzt das neue Passwort
+    const neu = await Konto.schluessel(n.email, pw); let d = null, s = null, alt;
+    try { d = await fs('/schluessel/' + n.uid); } catch (e) { if (e.status !== 404) throw e; }
+    for (alt of [d?.fields?.k?.stringValue, d?.fields?.k2?.stringValue]) {
+      if (!alt) continue;
+      try { s = await Konto._an(n.email, alt); break; } catch (e) { if (e.code !== 'INVALID_LOGIN_CREDENTIALS' && e.code !== 'INVALID_PASSWORD') throw e; }
+    }
+    if (!s || s.uid !== n.uid) throw new NetzFehler(409, 'KEIN_SCHLUESSEL', FEHLERTEXT.KEIN_SCHLUESSEL);
+    await schreibe([this._schluessel(n.uid, alt, neu)]); // falls zwischen den nächsten beiden Schritten das Netz ausfällt
+    await Konto._setzen(s.token, neu);
+    n.pwNeu = true; await schreibe([this._doc(n), this._schluessel(n.uid, neu)]);
   },
 };
 
@@ -166,14 +214,14 @@ const Daten = {
   },
 
   async anmelden(email, pw) {
-    const s = await Konto.pruefen(email, pw);
+    const { s, k } = await Konto.pruefen(email, pw);
     // Admin ist, wer die Benutzerliste lesen darf. Alle anderen brauchen eine Freischaltung durch den Admin.
     try { await netz(FS() + '/nutzer?pageSize=1', null, s.token); s.admin = true; s.name = 'Admin'; }
     catch (e) {
       if (e.code !== 'PERMISSION_DENIED') throw e;
       let n = null; try { n = await netz(`${FS()}/nutzer/${s.uid}`, null, s.token); } catch (e2) { if (e2.status !== 404 && e2.code !== 'PERMISSION_DENIED') throw e2; }
       if (n?.fields?.aktiv?.booleanValue !== true) throw new Error('Dieses Konto ist gesperrt oder noch nicht freigeschaltet.');
-      s.name = n.fields.name?.stringValue || '';
+      s.name = n.fields.name?.stringValue || ''; s.pwNeu = n.fields.pwNeu?.booleanValue === true; s.offen = k;
     }
     await this._kette;
     if (this.sitzung?.uid !== s.uid || this.lokal.konto !== s.uid) {
@@ -181,6 +229,7 @@ const Daten = {
       if (!(this.sitzung?.uid === s.uid && this.ungesichert())) await this._kontoSetzen(neuLokal(s.uid));
     }
     this.sitzung = s; await this._sitzungSpeichern();
+    await Konto.freigeben().catch(() => {});
   },
   abmelden() { // löscht alles von diesem Gerät
     return new Promise((ok, no) => { const t = this._db.transaction(['kv', 'pdf'], 'readwrite'), kv = t.objectStore('kv'), q = kv.get('rev'); q.onsuccess = () => { kv.clear(); kv.put((q.result || 0) + 1, 'rev'); t.objectStore('pdf').clear(); }; t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error); });
@@ -220,9 +269,9 @@ function zusammen(a, b) {
 const pdfName = r => `${r.number} ${r.customer.name.replace(/[^\p{L}\p{N} .&-]/gu, '').trim().slice(0, 60)}.pdf`;
 const Sync = { laeuft: null, fehler: null, melden: () => {}, abgemeldet: () => {} };
 function sync() {
-  if (!Daten.sitzung || Daten.sitzung.abgelaufen || Daten.fluechtig || !Daten.lokal.konto) return Promise.resolve();
+  if (!Daten.sitzung || Daten.sitzung.abgelaufen || Daten.sitzung.pwNeu || Daten.fluechtig || !Daten.lokal.konto) return Promise.resolve();
   if (Sync.laeuft) return Sync.laeuft;
-  Sync.laeuft = _sync().then(() => { Sync.fehler = null; }, e => { Sync.fehler = e.message; throw e; }).finally(() => { Sync.laeuft = null; Sync.melden(); });
+  Sync.laeuft = Konto.freigeben().catch(() => {}).then(_sync).then(() => { Sync.fehler = null; }, e => { Sync.fehler = e.message; throw e; }).finally(() => { Sync.laeuft = null; Sync.melden(); });
   Sync.melden(); return Sync.laeuft;
 }
 async function _sync() {

@@ -47,6 +47,13 @@ Danach in `config.js` bei `neueAdresse` die neue Adresse eintragen. Die alte Adr
 - **Neues oder verlorenes Gerät:** einfach neu anmelden, alles kommt aus dem Online-Speicher. Bei Verlust das Passwort ändern (Mehr → Mein Konto) oder den Benutzer kurz sperren.
 - **Programm ändern:** Datei im Repository bearbeiten oder neu hochladen. Die Geräte holen die neue Fassung beim nächsten Öffnen mit Internet.
 
+## Passwörter
+
+- Ein Startpasswort und jedes Passwort, das der Admin unter **Benutzer → Neues Passwort setzen** vergibt, gilt nur für die erste Anmeldung. Der Benutzer muss dann sofort ein eigenes festlegen. Bis dahin sperren die Zugriffsregeln seine Online-Daten.
+- Damit das ohne eigenen Server und kostenlos geht, liegt bei Firebase nie das getippte Passwort, sondern ein daraus errechneter Schlüssel. Bei jeder Anmeldung hinterlegt das Programm diesen Schlüssel so, dass nur der Admin ihn lesen kann (`schluessel/<Benutzer>`). Damit setzt der Admin das neue Passwort. Ein lesbares Passwort steht nirgends. Der Admin könnte sich mit dem Schlüssel als der Benutzer anmelden. Er sieht dessen Rechnungen aber ohnehin.
+- Hat sich ein Benutzer seit der Umstellung noch nie angemeldet oder sein Passwort per E-Mail geändert und sich danach nicht angemeldet, fehlt der Schlüssel. Dann hilft **E-Mail für neues Passwort schicken**.
+- Grenze: Dass wirklich ein neues Passwort gesetzt wurde, kann Firebase ohne Server nicht nachprüfen. Das Programm erzwingt es. Wer die Schnittstelle von Hand bedient und das Ersatzpasswort kennt, könnte die Sperre abhaken, ohne es zu ändern.
+
 ## Mit dem Steuerberater klären
 
 - Ist er **Kleinunternehmer** (§ 19)? Schalter unter Mehr → Meine Firma.

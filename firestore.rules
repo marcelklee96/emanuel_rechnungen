@@ -1,16 +1,26 @@
 rules_version = '2';
-// Zugriffsregeln für das Rechnungsprogramm. In der Firebase-Konsole unter Firestore → Regeln einfügen.
-// HIER_ADMIN_UID durch die Nutzer-UID des Admins ersetzen (Authentication → Nutzer).
 service cloud.firestore {
   match /databases/{database}/documents {
     function admin() { return request.auth != null && request.auth.uid == 'HIER_ADMIN_UID'; }
-    // Ein Benutzer darf nur an sein eigenes Konto, und nur solange der Admin ihn freigeschaltet hat
+    function nutzer(uid) { return get(/databases/$(database)/documents/nutzer/$(uid)).data; }
+    // Eigene Daten gibt es nur, wenn der Admin das Konto freigegeben hat und kein Start- oder Ersatzpasswort mehr gilt.
     function eigenes(uid) {
       return request.auth != null && request.auth.uid == uid
-        && get(/databases/$(database)/documents/nutzer/$(uid)).data.aktiv == true;
+        && nutzer(uid).aktiv == true && nutzer(uid).get('pwNeu', false) != true;
     }
     match /nutzer/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
+      // Der Benutzer darf nur die Pflicht zum neuen Passwort abhaken, sonst nichts an seinem Eintrag ändern.
+      allow update: if request.auth != null && request.auth.uid == uid && resource.data.aktiv == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pwNeu'])
+        && request.resource.data.pwNeu == false;
+      allow read, write: if admin();
+    }
+    // Schlüssel, mit dem der Admin ein neues Passwort setzen kann. Der Benutzer darf ihn nur hinterlegen, nicht lesen.
+    match /schluessel/{uid} {
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['k'])
+        && request.resource.data.k is string && request.resource.data.k.size() < 200;
       allow read, write: if admin();
     }
     match /konten/{uid}/{document=**} {
