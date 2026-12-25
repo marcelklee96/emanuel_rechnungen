@@ -1,0 +1,368 @@
+// Oberfläche: Start, Rechnung schreiben (3 Schritte), Rechnungen, Kunden, Einstellungen.
+'use strict';
+const $ = s => document.querySelector(s);
+// Baut HTML-Elemente. Texte landen immer als Text im Dokument, nie als HTML.
+function h(tag, attr, ...kinder) {
+  const [name, ...kl] = tag.split('.'), el = document.createElement(name || 'div');
+  if (kl.length) el.className = kl.join(' ');
+  for (const [k, v] of Object.entries(attr || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else if (k === 'value') el.value = v; else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kinder.flat(3).filter(x => x != null && x !== false));
+  return el;
+}
+const id = () => (crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
+const isoTag = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const plusTage = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return isoTag(new Date(y, m - 1, d + n)); };
+// "1.234,50", "1234.5" und "1234,5" werden alle richtig gelesen
+function liesZahl(t) {
+  t = String(t).replace(/[\s€]/g, '');
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  return t === '' ? 0 : /^\d*\.?\d*$/.test(t) && t !== '.' ? +t : NaN;
+}
+const alsEingabe = n => n ? String(n).replace('.', ',') : '';
+let toastT;
+const toast = t => { const e = $('#toast'); e.textContent = t; e.className = 'an'; clearTimeout(toastT); toastT = setTimeout(() => { e.className = ''; }, 5000); };
+function fragen(titel, text, ja, art = 'haupt', nein = 'Abbrechen') {
+  return new Promise(ok => {
+    const d = $('#dlg'), zu = v => { d.close(); ok(v); };
+    d.replaceChildren(h('h2', null, titel), h('p', null, text), h('button.breit.' + art, { onclick: () => zu(true) }, ja), nein && h('button.breit.leise', { onclick: () => zu(false) }, nein));
+    d.oncancel = () => ok(false); d.showModal();
+  });
+}
+const abfangen = f => async ev => {
+  const b = ev?.currentTarget; if (b?.disabled) return; if (b) b.disabled = true;
+  try { await f(ev); } catch (e) { console.error(e); fragen('Das hat nicht geklappt', e.message || String(e), 'OK', 'haupt', null); } finally { if (b) b.disabled = false; }
+};
+
+// ---------- Navigation (die Zurück-Taste des Handys funktioniert mit) ----------
+const SEITEN = {}; let jetzt = ['start'], sichern = null;
+async function zeige(name, arg, ersetzen) {
+  await sichern?.(); sichern = null;
+  jetzt = [name, arg];
+  try { history[ersetzen ? 'replaceState' : 'pushState']({ s: jetzt }, ''); } catch { /* in der Vorschau nicht erlaubt */ }
+  malen(true);
+}
+addEventListener('popstate', async e => { await sichern?.(); sichern = null; $('#dlg').open && $('#dlg').close(); jetzt = e.state?.s || ['start']; malen(true); });
+function malen(oben) {
+  const s = SEITEN[jetzt[0]](jetzt[1]);
+  $('#kopf').replaceChildren(h('div', null, s.zurueck && h('button', { onclick: () => zeige(...s.zurueck) }, '‹ Zurück'), h('h1', null, s.titel)));
+  $('#app').replaceChildren(...s.inhalt.flat(3).filter(Boolean));
+  $('#menue').replaceChildren(...(s.ohneMenue ? [] : [['start', 'Start'], ['rechnungen', 'Rechnungen'], ['kunden', 'Kunden'], ['mehr', 'Mehr']].map(([n, t]) => h('button', { onclick: () => zeige(n), 'aria-current': (s.menue || jetzt[0]) === n && 'page' }, t))));
+  if (oben) scrollTo(0, 0);
+}
+
+// ---------- Gemeinsame Bausteine ----------
+function feld(o, k, name, { hilfe, typ = 'text', zahl: z, ...attr } = {}) {
+  const el = h(typ === 'textarea' ? 'textarea' : 'input', { type: typ === 'textarea' ? null : typ, value: z ? alsEingabe(o[k]) : o[k] ?? '', inputmode: z ? 'decimal' : null, autocomplete: 'off', id: 'f-' + k, ...attr });
+  el.addEventListener('input', () => { if (z) { const n = liesZahl(el.value); el.setCustomValidity(isNaN(n) ? 'x' : ''); el.style.borderColor = isNaN(n) ? 'var(--rot)' : ''; o[k] = isNaN(n) ? 0 : n; } else o[k] = typ === 'text' ? el.value.trim() : el.value; });
+  return h('label', null, name, hilfe && h('small', null, hilfe), el);
+}
+const statusText = r => r.status === 'offen' ? r.due < isoTag() ? ['spaet', 'überfällig'] : ['offen', 'offen'] : [r.status, { bezahlt: 'bezahlt', storniert: 'storniert', storno: 'Storno', entwurf: 'Entwurf' }[r.status]];
+function rechnungKarte(r) {
+  const [k, t] = statusText(r);
+  return h('button.wahl', { onclick: () => zeige(r.status === 'entwurf' ? 'schreiben' : 'rechnung', r.id) },
+    h('span', null, h('b', null, r.customer?.name || Daten.doc.customers.find(x => x.id === r.customerId)?.name || 'Noch kein Kunde'), h('small', null, r.number ? `Nr. ${r.number} · ${datum(r.date)}` : 'Noch nicht fertig')),
+    h('span.betrag', null, r.number ? euro(summen(r).brutto) : '', h('small.status-' + k, null, t)));
+}
+const neueste = (a, b) => (b.date + b.number).localeCompare(a.date + a.number, 'de', { numeric: true });
+const fertige = () => Daten.liste('invoices').filter(fertig).sort(neueste);
+const kundenNachHaeufigkeit = () => { const n = {}; fertige().forEach(r => { n[r.customerId] = (n[r.customerId] || 0) + 1; }); return Daten.liste('customers').sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0) || a.name.localeCompare(b.name, 'de')); };
+
+function backupZeile() {
+  const l = Daten.lokal, e = h('div.sicher', { id: 'backup' });
+  const knopf = h('button.leise', { onclick: abfangen(async () => { await sync(); toast('Alles ist online gesichert.'); }) }, 'Jetzt sichern');
+  if (window.VORSCHAU) e.append(h('span', null, 'Vorschau mit erfundenen Daten. Es wird nichts gespeichert.'));
+  else if (!l.github) e.append(h('span.fehler', null, 'Online-Backup ist noch nicht eingerichtet.'), h('button.leise', { onclick: () => zeige('backup') }, 'Einrichten'));
+  else if (Sync.laeuft) e.append(h('span', null, 'Wird gerade online gesichert …'));
+  else if (Sync.fehler) e.append(h('span.fehler', null, 'Backup fehlgeschlagen: ' + Sync.fehler), knopf);
+  else e.append(h('span', null, l.offen || !l.letzterSync ? 'Noch nicht alles online gesichert.' : '✓ Online gesichert am ' + new Date(l.letzterSync).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })), knopf);
+  return e;
+}
+Sync.melden = () => { const e = $('#backup'); if (e) e.replaceWith(backupZeile()); };
+function warnungen() {
+  const w = [], nr = {};
+  if (Daten.fluechtig && !window.VORSCHAU) w.push('Dieser Browser kann nichts speichern (vielleicht ein privates Fenster). Bitte normal öffnen, sonst gehen Rechnungen verloren.');
+  fertige().forEach(r => { nr[r.number] = (nr[r.number] || 0) + 1; });
+  const doppelt = Object.keys(nr).filter(n => nr[n] > 1);
+  if (doppelt.length) w.push(`Die Rechnungsnummer ${doppelt.join(', ')} gibt es doppelt. Das passiert, wenn zwei Geräte ohne Internet benutzt werden. Bitte eine davon stornieren und neu schreiben.`);
+  return w.map(t => h('div.hinweis.rot', null, t));
+}
+
+// ---------- Start ----------
+SEITEN.start = () => {
+  if (!Daten.doc.company) return { titel: 'Willkommen', ohneMenue: true, inhalt: [...warnungen(), h('p', null, 'Zuerst brauchen wir einmal die Firmendaten. Danach kann es losgehen.'),
+    h('button.haupt.riesig', { onclick: () => zeige('firma') }, 'Neu anfangen'), h('button.breit', { onclick: () => zeige('backup') }, 'Daten aus dem Online-Backup holen')] };
+  const offen = fertige().filter(r => r.status === 'offen').reverse(), entw = Daten.liste('invoices').filter(r => !fertig(r));
+  return { titel: Daten.doc.company.name, inhalt: [warnungen(),
+    h('button.haupt.riesig', { onclick: abfangen(neueRechnung) }, '+ Neue Rechnung'),
+    entw.length > 0 && [h('h2', null, 'Angefangen'), entw.map(rechnungKarte)],
+    h('h2', null, !fertige().length ? 'Noch keine Rechnungen' : offen.length ? `Noch nicht bezahlt: ${euro(offen.reduce((s, r) => s + summen(r).brutto, 0))}` : 'Alle Rechnungen sind bezahlt'), offen.map(rechnungKarte), backupZeile()] };
+};
+async function neueRechnung(vorlage) {
+  const heute = isoTag(), r = { id: id(), status: 'entwurf', customerId: vorlage?.customerId || null, items: vorlage?.items ? structuredClone(vorlage.items) : [], from: heute, to: heute, site: vorlage?.site || '', order: vorlage?.order || '', note: '', labor: 0 };
+  // Erst speichern, wenn wirklich etwas eingegeben wurde, sonst sammeln sich leere Entwürfe
+  entwurf = r; schritt = r.customerId ? 2 : 1; await zeige('schreiben', r.id);
+}
+
+// ---------- Rechnung schreiben ----------
+let entwurf = null, schritt = 1;
+SEITEN.schreiben = rid => {
+  const da = Daten.doc.invoices.find(x => x.id === rid);
+  if (da?.deleted || fertig(da)) return SEITEN.start();
+  if (entwurf?.id !== rid) { if (!da) return SEITEN.start(); entwurf = structuredClone(da); schritt = entwurf.customerId ? 2 : 1; }
+  const r = entwurf, kunde = Daten.doc.customers.find(x => x.id === r.customerId);
+  if (!kunde || kunde.deleted) schritt = 1;
+  const speichere = async () => {
+    const alt = Daten.doc.invoices.find(x => x.id === r.id);
+    if (!r.customerId || fertig(alt) || alt?.deleted) return;
+    const ohne = x => JSON.stringify({ ...x, updatedAt: 0 }); if (alt && ohne(alt) === ohne(r)) return;
+    Daten.setzen('invoices', structuredClone(r)); await Daten.speichern();
+  };
+  sichern = speichere;
+  let t; const merken = () => { clearTimeout(t); t = setTimeout(() => sichern === speichere && speichere(), 800); };
+  const geh = async n => { await speichere(); schritt = n; malen(true); };
+  const leiste = h('ol.schritte', null, ['Kunde', 'Arbeiten', 'Prüfen'].map((x, i) => h(i + 1 <= schritt ? 'li.an' : 'li', null, `${i + 1}. ${x}`)));
+  const basis = { titel: 'Neue Rechnung', zurueck: ['start'], ohneMenue: true };
+
+  if (schritt === 1) return { ...basis, inhalt: [leiste, h('h2', null, 'Für wen ist die Rechnung?'),
+    kundenNachHaeufigkeit().map(k => h('button.wahl', { 'aria-pressed': String(k.id === r.customerId), onclick: () => { r.customerId = k.id; geh(2); } }, h('span', null, h('b', null, k.name), h('small', null, `${k.zip} ${k.city}`)), h('span', null, '›'))),
+    h('button.breit', { onclick: () => zeige('kunde', { neu: true, rechnung: r.id }) }, '+ Neuer Kunde')] };
+
+  if (schritt === 2) {
+    const letzte = fertige().find(x => x.customerId === r.customerId && x.status !== 'storno' && x.status !== 'storniert');
+    const liste = h('div'), wieLetzte = h('div'), summe = h('div.summe.gross');
+    const rechne = () => { summe.replaceChildren(h('span', null, 'Summe netto'), h('span', null, euro(summen({ ...r, tax: 'E' }).netto))); };
+    const zeichne = () => { wieLetzte.hidden = r.items.length > 0; liste.replaceChildren(...r.items.map((p, i) => {
+      const b = h('b', null, euro(zeileCent(p)));
+      return h('div.karte.pos', { oninput: () => { b.textContent = euro(zeileCent(p)); rechne(); } },
+        feld(p, 'text', 'Arbeit', { id: `p${i}t` }),
+        h('div.reihe.drei', null, feld(p, 'qty', 'Menge', { zahl: true, id: `p${i}m` }),
+          h('label', null, 'Einheit', h('select', { id: `p${i}e`, onchange: e => { p.unit = e.target.value; merken(); } }, Object.keys(EINHEITEN).map(u => h('option', { selected: u === p.unit }, u)))),
+          feld(p, 'price', 'Preis in €', { zahl: true, id: `p${i}p` })),
+        h('footer', null, h('button.rot', { onclick: () => { r.items.splice(i, 1); zeichne(); merken(); } }, 'Entfernen'), b));
+    })); rechne(); };
+    const dazu = s => {
+      // Preis merken: zuletzt bei diesem Kunden, sonst aus der Leistungsliste
+      const war = fertige().filter(x => x.customerId === r.customerId && !x.stornoOf).flatMap(x => x.items).find(p => p.text === s.text && p.unit === s.unit);
+      r.items.push({ text: s.text, unit: s.unit, price: war?.price || s.price || 0, qty: s.unit === 'pauschal' ? 1 : 0 }); zeichne(); merken();
+      const el = $(`#p${r.items.length - 1}${s.text ? 'm' : 't'}`); el.focus(); el.scrollIntoView({ block: 'center' });
+    };
+    if (letzte) wieLetzte.append(
+      h('button.breit.haupt', { onclick: () => { r.items = structuredClone(letzte.items); if (!r.site) r.site = letzte.site || ''; geh(2); } }, 'Wie letzte Rechnung übernehmen'),
+      h('p.leisetext', null, `Nr. ${letzte.number}: ${letzte.items.map(p => p.text).join(', ')}. Danach nur noch die Mengen ändern.`));
+    zeichne();
+    return { ...basis, inhalt: [leiste, h('div', { oninput: merken },
+      h('div.karte', null, h('b', null, kunde.name), feld(r, 'site', 'Baustelle', { hilfe: 'Adresse oder Name, wenn gewünscht' }),
+        h('div.reihe', null, feld(r, 'from', 'Gearbeitet von', { typ: 'date' }), feld(r, 'to', 'bis', { typ: 'date' }))),
+      h('h2', null, 'Was wurde gemacht?'),
+      wieLetzte, liste, h('p', null, r.items.length ? 'Noch etwas dazu:' : 'Antippen, was gemacht wurde:'),
+      h('div.chips', null, Daten.liste('services').map(s => h('button', { onclick: () => dazu(s) }, '+ ' + s.text)), h('button.leise', { onclick: () => dazu({ text: '', unit: 'm²' }) }, '+ Etwas anderes')),
+      summe),
+      h('div.weiter', null, h('button.leise', { onclick: () => geh(1) }, 'Zurück'), h('button.haupt', { onclick: () => {
+        const f = !r.items.length ? 'Bitte mindestens eine Arbeit antippen.' : r.items.some(p => !p.text) ? 'Bei einer Arbeit fehlt die Bezeichnung.' : r.items.some(p => !(p.qty > 0)) ? 'Bei einer Arbeit fehlt die Menge oder sie ist keine Zahl.' : r.items.some(p => !(p.price > 0)) ? 'Bei einer Arbeit fehlt der Preis oder er ist keine Zahl.' : !r.from || !r.to ? 'Bitte eintragen, wann gearbeitet wurde.' : r.to < r.from ? 'Das Enddatum liegt vor dem Anfang.' : '';
+        f ? toast(f) : geh(3);
+      } }, 'Weiter'))] };
+  }
+
+  const probe = vorbereitet(r, kunde), s = summen(probe);
+  return { ...basis, inhalt: [leiste, h('h2', null, 'Stimmt alles?'),
+    h('div.karte', null, h('b', null, kunde.name), h('p', null, `${kunde.street}, ${kunde.zip} ${kunde.city}`), r.site && h('p', null, 'Baustelle: ' + r.site), h('p', null, 'Gearbeitet: ' + zeitraum(r)),
+      r.items.map(p => h('div.zeile', null, h('span', null, p.text, h('br'), h('small.leisetext', null, `${zahl(p.qty)} ${p.unit} × ${euro(Math.round(p.price * 100))}`)), h('span', null, euro(zeileCent(p))))),
+      probe.tax === 'S' && [h('div.summe', null, h('span', null, 'Netto'), h('span', null, euro(s.netto))), h('div.summe', null, h('span', null, `MwSt. ${zahl(s.satz)} %`), h('span', null, euro(s.mwst)))],
+      h('div.summe.gross', null, h('span', null, 'Gesamt'), h('span', null, euro(s.brutto))),
+      probe.tax === 'AE' && h('p', null, 'Ohne MwSt., weil der Kunde eine Baufirma ist (§ 13b).'), probe.tax === 'E' && h('p', null, 'Ohne MwSt. (Kleinunternehmer, § 19).')),
+    probe.tax === 'AE' && !kunde.ustid && h('div.hinweis', null, 'Beim Kunden fehlt die USt-IdNr. Die Rechnung wird deshalb ein normales PDF und keine E-Rechnung. ', h('button.breit', { onclick: () => zeige('kunde', { id: kunde.id, rechnung: r.id }) }, 'USt-IdNr. eintragen')),
+    h('div.karte', { oninput: merken }, kunde.art === 'privat' && feld(r, 'labor', 'Davon Arbeitskosten in € (freiwillig)', { zahl: true, hilfe: 'Mit MwSt. Der Kunde kann sie von der Steuer absetzen.' }),
+      feld(r, 'order', 'Auftragsnummer des Kunden (freiwillig)'), feld(r, 'note', 'Bemerkung (freiwillig)', { typ: 'textarea', rows: 2 })),
+    h('button.haupt.riesig', { onclick: abfangen(async () => {
+      if (r.labor * 100 > s.brutto) return toast('Die Arbeitskosten sind höher als der Gesamtbetrag.');
+      if (!await fragen('Rechnung jetzt fertig machen?', `${kunde.name}, ${euro(s.brutto)}. Danach kann sie nicht mehr geändert werden, nur noch storniert.`, 'Ja, fertig machen')) return;
+      clearTimeout(t); await speichere(); sichern = null;
+      const neu = await fertigstellen(r, kunde); entwurf = null; zeige('rechnung', { id: neu.id, frisch: true }, true);
+    }) }, 'Rechnung fertig machen'),
+    h('div.weiter', null, h('button.leise', { onclick: () => geh(2) }, 'Zurück'), h('button.rot', { onclick: abfangen(async () => {
+      if (!await fragen('Entwurf löschen?', 'Die angefangene Rechnung wird gelöscht.', 'Ja, löschen', 'rot')) return;
+      clearTimeout(t); sichern = null; if (Daten.doc.invoices.some(x => x.id === r.id)) { Daten.setzen('invoices', { id: r.id, status: 'entwurf', deleted: true }); await Daten.speichern(); } entwurf = null; zeige('start', null, true);
+    }) }, 'Entwurf löschen'))] };
+};
+
+const vorbereitet = (r, kunde) => { const f = Daten.doc.company; return { ...r, customer: structuredClone(kunde), company: structuredClone(f), tax: steuerart(f, kunde), rate: f.rate ?? 19, date: isoTag(), due: plusTage(isoTag(), f.dueDays ?? 14) }; };
+function naechsteNummer(jahr) {
+  const f = Daten.doc.company, max = Math.max(f.startYear === +jahr ? (f.startNr || 1) - 1 : 0, ...fertige().map(r => { const [j, n] = r.number.split('-'); return j === jahr ? +n : 0; }));
+  return `${jahr}-${String(max + 1).padStart(3, '0')}`;
+}
+async function frischerStand() { // vor der Nummernvergabe den Stand anderer Geräte holen, aber höchstens 8 Sekunden warten
+  if (Daten.lokal.github && navigator.onLine) await Promise.race([sync().catch(() => {}), new Promise(ok => setTimeout(ok, 8000))]);
+  else await Daten._schreiben();
+}
+async function festschreiben(r) {
+  r.number = naechsteNummer(r.date.slice(0, 4));
+  const pdf = await rechnungPdf(r); // erst wenn das PDF gelungen ist, gilt die Rechnung als geschrieben
+  return pdf;
+}
+async function fertigstellen(r, kunde) {
+  await frischerStand();
+  const neu = { ...vorbereitet(r, kunde), status: 'offen' }, pdf = await festschreiben(neu);
+  Daten.setzen('invoices', neu); await Daten.speichern([[neu.id, pdf]]); return neu;
+}
+async function stornieren(r) {
+  await frischerStand();
+  const st = { ...structuredClone(r), id: id(), status: 'storno', stornoOf: r.number, stornoDate: r.date, date: isoTag(), due: null, paidAt: null, pdfPath: null, note: '', labor: 0, items: r.items.map(p => ({ ...p, qty: -p.qty })) };
+  const pdf = await festschreiben(st);
+  Daten.setzen('invoices', st); Daten.setzen('invoices', { ...Daten.doc.invoices.find(x => x.id === r.id), status: 'storniert', stornoBy: st.number });
+  await Daten.speichern([[st.id, pdf]]); return st;
+}
+
+// ---------- Fertige Rechnung ----------
+SEITEN.rechnung = arg => {
+  const rid = arg.id || arg, r = Daten.doc.invoices.find(x => x.id === rid), s = summen(r), [sk, st] = statusText(r), k = r.customer;
+  let bytes = null; const holen = Daten.pdf(r).then(b => { bytes = b; }, () => {});
+  const datei = async () => { await holen; bytes ||= await Daten.pdf(r); return new File([bytes], pdfName(r), { type: 'application/pdf' }); };
+  const laden = f => { const u = URL.createObjectURL(f); h('a', { href: u, download: f.name }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+  const nurEcht = f => abfangen(async () => window.VORSCHAU ? toast('Das geht nur im echten Programm, nicht in der Vorschau.') : f());
+  const betreff = `${r.stornoOf ? 'Stornorechnung' : 'Rechnung'} ${r.number}`;
+  const text = `Guten Tag,\n\nanbei erhalten Sie die ${betreff}${r.stornoOf ? '' : ` über ${euro(s.brutto)}, zahlbar bis ${datum(r.due)}`}.\n\nMit freundlichen Grüßen\n${r.company.owner || r.company.name}`;
+  const handy = matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [new File(['x'], 'x.pdf', { type: 'application/pdf' })] });
+  const setze = async o => { Daten.setzen('invoices', { ...Daten.doc.invoices.find(x => x.id === rid), ...o }); await Daten.speichern(); malen(); };
+  return { titel: betreff, zurueck: ['start'], menue: 'rechnungen', inhalt: [
+    arg.frisch && h('div.hinweis.gut', null, h('b', null, 'Fertig! '), 'Jetzt nur noch an den Kunden schicken.'),
+    h('div.karte', null, h('b', null, k.name), h('div.summe.gross', null, h('span', null, 'Gesamt'), h('span', null, euro(s.brutto))),
+      h('p', null, h('b.status-' + sk, null, st), r.status === 'offen' ? `, zahlbar bis ${datum(r.due)}` : r.paidAt ? ` am ${datum(r.paidAt)}` : r.stornoBy ? ` mit Nr. ${r.stornoBy}` : r.stornoOf ? ` zu Nr. ${r.stornoOf}` : '')),
+    h('button.haupt.riesig', { onclick: nurEcht(async () => {
+      const f = await datei();
+      if (handy) { try { await navigator.share({ files: [f], title: betreff, text }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
+      laden(f); const m = `mailto:${encodeURIComponent(k.email || '').replace('%40', '@')}?subject=${encodeURIComponent(betreff)}&body=${encodeURIComponent(text)}`;
+      if (await fragen('Rechnung ist gespeichert', `Die Datei „${f.name}“ liegt jetzt im Ordner Downloads. In der E-Mail bitte auf die Büroklammer klicken und diese Datei anhängen.`, 'E-Mail öffnen', 'haupt', 'Schließen')) location.href = m;
+    }) }, 'An Kunden schicken'),
+    h('button.breit', { onclick: nurEcht(async () => { const f = await datei(); if (handy) { const u = URL.createObjectURL(f); if (!window.open(u, '_blank')) laden(f); } else laden(f); }) }, 'PDF ansehen und drucken'),
+    r.status === 'offen' && h('button.breit', { onclick: abfangen(async () => { await setze({ status: 'bezahlt', paidAt: isoTag() }); toast('Als bezahlt eingetragen.'); }) }, '✓ Ist bezahlt'),
+    r.status === 'bezahlt' && h('button.breit.leise', { onclick: abfangen(() => setze({ status: 'offen', paidAt: null })) }, 'Doch noch nicht bezahlt'),
+    h('div.karte', null, h('h2', null, 'Arbeiten'), r.site && h('p', null, 'Baustelle: ' + r.site), r.items.map(p => h('div.zeile', null, h('span', null, `${p.text} (${zahl(p.qty)} ${p.unit})`), h('span', null, euro(zeileCent(p)))))),
+    !r.stornoOf && h('button.breit.leise', { onclick: abfangen(() => neueRechnung(r)) }, 'Neue Rechnung mit diesen Angaben'),
+    ['offen', 'bezahlt'].includes(r.status) && h('button.breit.rot', { onclick: abfangen(async () => {
+      if (!await fragen('Rechnung stornieren?', 'Es wird eine Stornorechnung geschrieben, die der Kunde auch bekommen muss. Danach kann man die Rechnung richtig neu schreiben.', 'Ja, stornieren', 'rot')) return;
+      zeige('rechnung', { id: (await stornieren(r)).id, frisch: true });
+    }) }, 'Fehler in der Rechnung? Stornieren'),
+    !window.VORSCHAU && h('p.leisetext', null, r.pdfPath ? '✓ Das PDF liegt im Online-Backup.' : 'Das PDF ist noch nicht im Online-Backup.')] };
+};
+
+// ---------- Alle Rechnungen ----------
+SEITEN.rechnungen = jahr => {
+  const alle = fertige(), jahre = [...new Set(alle.map(r => r.date.slice(0, 4)))]; jahr ||= jahre[0];
+  const l = alle.filter(r => r.date.startsWith(jahr)), netto = l.reduce((s, r) => s + summen(r).netto, 0);
+  const box = h('div', null, l.map(rechnungKarte));
+  return { titel: 'Rechnungen', menue: 'rechnungen', inhalt: [alle.length ? [
+    jahre.length > 1 && h('div.chips', null, jahre.map(j => h(j === jahr ? 'button.haupt' : 'button', { onclick: () => zeige('rechnungen', j, true) }, j))),
+    h('div.karte', null, h('div.summe', null, h('span', null, `Umsatz ${jahr} netto`), h('b', null, euro(netto)))),
+    h('label', null, 'Suchen', h('input', { type: 'search', id: 'suche', placeholder: 'Name, Nummer oder Baustelle', oninput: e => { const q = e.target.value.toLowerCase(); box.replaceChildren(...l.filter(r => `${r.customer.name} ${r.number} ${r.site || ''}`.toLowerCase().includes(q)).map(rechnungKarte)); } })), box,
+    h('button.breit.leise', { onclick: () => csv(jahr, l) }, `Liste ${jahr} für den Steuerberater speichern`)] : h('p', null, 'Noch keine Rechnungen geschrieben.')] };
+};
+function herunterladen(name, inhalt, typ) {
+  if (window.VORSCHAU) return toast('Das geht nur im echten Programm, nicht in der Vorschau.');
+  const u = URL.createObjectURL(new Blob([inhalt], { type: typ })); h('a', { href: u, download: name }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast(`„${name}“ liegt im Ordner Downloads.`);
+}
+function csv(jahr, l) {
+  const q = v => { v = String(v ?? ''); if (/^[=+@\t]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; }, z = c => (c / 100).toFixed(2).replace('.', ',');
+  const kopf = ['Nummer', 'Datum', 'Leistung von', 'Leistung bis', 'Kunde', 'Netto', 'MwSt.-Satz', 'MwSt.', 'Brutto', 'Steuerart', 'Status', 'Bezahlt am'];
+  const zeilen = [...l].reverse().map(r => { const s = summen(r); return [r.number, datum(r.date), datum(r.from), datum(r.to), r.customer.name, z(s.netto), s.satz, z(s.mwst), z(s.brutto), { S: 'normal', AE: '§ 13b', E: '§ 19' }[r.tax], statusText(r)[1], datum(r.paidAt)]; });
+  herunterladen(`Rechnungen-${jahr}.csv`, '\uFEFF' + [kopf, ...zeilen].map(a => a.map(q).join(';')).join('\r\n'), 'text/csv');
+}
+
+// ---------- Kunden ----------
+SEITEN.kunden = () => ({ titel: 'Kunden', inhalt: [h('button.haupt.breit', { onclick: () => zeige('kunde', { neu: true }) }, '+ Neuer Kunde'), h('br'),
+  kundenNachHaeufigkeit().map(k => h('button.wahl', { onclick: () => zeige('kunde', { id: k.id }) }, h('span', null, h('b', null, k.name), h('small', null, `${k.street}, ${k.zip} ${k.city}`)), h('span', null, '›')))] });
+SEITEN.kunde = ({ id: kid, rechnung }) => {
+  const k = kid ? structuredClone(Daten.doc.customers.find(x => x.id === kid)) : { id: id(), art: 'firma' }, zurueck = rechnung ? ['schreiben', rechnung] : ['kunden'];
+  const ust = h('div', null, feld(k, 'ustid', 'USt-IdNr. des Kunden', { hilfe: 'Zum Beispiel DE123456789. Bei Baufirmen wichtig.' }));
+  const arten = h('div'), zeichne = () => { arten.replaceChildren(...[['privat', 'Privatperson', ''], ['firma', 'Firma', 'Hausverwaltung, Laden, Büro und so weiter'], ['bau', 'Baufirma', 'Rechnung ohne MwSt. nach § 13b']].map(([w, t, u]) => h('button.wahl', { 'aria-pressed': String(k.art === w), onclick: () => { k.art = w; zeichne(); } }, h('span', null, h('b', null, t), u && h('small', null, u))))); ust.hidden = k.art === 'privat'; };
+  zeichne();
+  return { titel: kid ? 'Kunde ändern' : 'Neuer Kunde', zurueck, menue: 'kunden', ohneMenue: !!rechnung, inhalt: [
+    h('b', null, 'Was für ein Kunde ist es?'), arten, h('div.karte', null, feld(k, 'name', 'Name oder Firma'), feld(k, 'contact', 'Ansprechpartner (freiwillig)'), feld(k, 'street', 'Straße und Hausnummer'),
+      h('div.reihe.ort', null, feld(k, 'zip', 'PLZ', { inputmode: 'numeric' }), feld(k, 'city', 'Ort')), feld(k, 'email', 'E-Mail (freiwillig)', { inputmode: 'email' }), ust),
+    h('button.haupt.breit', { onclick: abfangen(async () => {
+      if (!k.name || !k.street || !k.zip || !k.city) return toast('Name, Straße, PLZ und Ort werden für die Rechnung gebraucht.');
+      if (k.art === 'privat') k.ustid = '';
+      k.ustid = (k.ustid || '').replace(/\s/g, '').toUpperCase();
+      if (k.ustid && !/^[A-Z]{2}[A-Z0-9]{6,12}$/.test(k.ustid)) return toast('Die USt-IdNr. sieht nicht richtig aus. Sie beginnt mit DE und hat 9 Ziffern.');
+      Daten.setzen('customers', k); await Daten.speichern();
+      if (rechnung && entwurf) { entwurf.customerId = k.id; if (schritt === 1) schritt = 2; }
+      zeige(...zurueck);
+    }) }, 'Speichern'),
+    kid && !rechnung && h('button.breit.rot', { onclick: abfangen(async () => { if (await fragen('Kunde löschen?', 'Fertige Rechnungen bleiben erhalten.', 'Ja, löschen', 'rot')) { Daten.setzen('customers', { ...k, deleted: true }); await Daten.speichern(); zeige('kunden'); } }) }, 'Kunde löschen')] };
+};
+
+// ---------- Einstellungen ----------
+SEITEN.mehr = () => ({ titel: 'Einstellungen', inhalt: [[['firma', 'Meine Firma', 'Adresse, Bank, Steuer, Logo'], ['leistungen', 'Meine Arbeiten und Preise', 'Die Knöpfe beim Rechnungschreiben'], ['backup', 'Online-Backup', 'Einmal einrichten, läuft dann von selbst'], ['datei', 'Sicherungsdatei', 'Alles in einer Datei speichern oder zurückholen']]
+  .map(([s, t, u]) => h('button.wahl', { onclick: () => zeige(s) }, h('span', null, h('b', null, t), h('small', null, u)), h('span', null, '›'))), backupZeile()] });
+
+const ibanOk = i => /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(i) && [...(i.slice(4) + i.slice(0, 4)).replace(/[A-Z]/g, c => c.charCodeAt(0) - 55)].reduce((r, z) => (r * 10 + +z) % 97, 0) === 1;
+SEITEN.firma = () => {
+  const neu = !Daten.doc.company, jahr = new Date().getFullYear(), f = structuredClone(Daten.doc.company) || { rate: 19, dueDays: 14, startYear: jahr, startNr: 1 };
+  if (f.startYear !== jahr) { f.startYear = jahr; f.startNr = 1; }
+  const bild = h('div'), zeigeLogo = () => bild.replaceChildren(...(f.logo ? [h('img', { id: 'logo', alt: 'Logo', src: 'data:image/jpeg;base64,' + f.logo.jpg }), h('button.rot', { onclick: () => { f.logo = null; zeigeLogo(); } }, 'Logo entfernen')] : [])); zeigeLogo();
+  const klein = h('input', { type: 'checkbox', id: 'f-klein', checked: f.klein, onchange: e => { f.klein = e.target.checked; } });
+  return { titel: 'Meine Firma', zurueck: [neu ? 'start' : 'mehr'], menue: 'mehr', ohneMenue: neu, inhalt: [
+    h('div.karte', null, feld(f, 'name', 'Name der Firma'), feld(f, 'owner', 'Vor- und Nachname'), feld(f, 'street', 'Straße und Hausnummer'), h('div.reihe.ort', null, feld(f, 'zip', 'PLZ', { inputmode: 'numeric' }), feld(f, 'city', 'Ort')), feld(f, 'phone', 'Telefon', { inputmode: 'tel' }), feld(f, 'email', 'E-Mail', { inputmode: 'email' })),
+    h('h2', null, 'Bank'), h('div.karte', null, feld(f, 'iban', 'IBAN'), feld(f, 'bank', 'Name der Bank'), feld(f, 'bic', 'BIC (freiwillig)'), feld(f, 'dueDays', 'Zahlungsziel in Tagen', { zahl: true })),
+    h('h2', null, 'Steuer'), h('div.karte', null, feld(f, 'taxno', 'Steuernummer'), feld(f, 'ustid', 'USt-IdNr. (falls vorhanden)'), h('label.haken', null, klein, h('span', null, 'Kleinunternehmer (§ 19)', h('small', null, 'Dann steht nie MwSt. auf der Rechnung. Im Zweifel den Steuerberater fragen.'))), feld(f, 'freistellung', 'Freistellungsbescheinigung § 48b (falls vorhanden)', { hilfe: 'Nummer und „gültig bis“, so wie es auf der Rechnung stehen soll' })),
+    h('h2', null, 'Rechnung'), h('div.karte', null, feld(f, 'startNr', `Mit welcher Nummer geht es ${jahr} los?`, { zahl: true, hilfe: `1 ergibt ${jahr}-001. Eine höhere Zahl nehmen, wenn dieses Jahr schon Rechnungen geschrieben wurden.` }),
+      h('label', null, 'Logo (freiwillig)', h('input', { type: 'file', accept: 'image/*', id: 'f-logo', onchange: abfangen(async e => { const d = e.target.files[0]; if (d) { f.logo = await logoLesen(d); zeigeLogo(); } }) })), bild),
+    h('button.haupt.riesig', { onclick: abfangen(async () => {
+      f.iban = (f.iban || '').replace(/\s/g, '').toUpperCase(); f.ustid = (f.ustid || '').replace(/\s/g, '').toUpperCase();
+      const m = !f.name ? 'Der Firmenname fehlt.' : !f.street || !f.zip || !f.city ? 'Die Adresse ist nicht vollständig.' : !f.taxno && !f.ustid ? 'Steuernummer oder USt-IdNr. muss auf jeder Rechnung stehen.' : !ibanOk(f.iban) ? 'Die IBAN stimmt nicht. Bitte noch einmal vergleichen.' : '';
+      if (m) return toast(m);
+      f.startNr = Math.max(1, Math.floor(f.startNr || 1)); f.dueDays = Math.floor(f.dueDays || 0); f.updatedAt = new Date().toISOString(); Daten.doc.company = f;
+      if (!Daten.liste('services').length) [['Innenputz', 'm²'], ['Außenputz', 'm²'], ['Gipsputz glätten', 'm²'], ['Armierungsgewebe einspachteln', 'm²'], ['Eckschienen setzen', 'lfm'], ['Steinteppich verlegen', 'm²'], ['Steinteppich Treppenstufe', 'Stück'], ['Untergrund vorbereiten', 'm²'], ['Arbeitsstunden', 'Std.'], ['Material', 'pauschal'], ['Anfahrt', 'pauschal']].forEach(([text, unit]) => Daten.setzen('services', { id: 'start-' + text, text, unit, price: 0 }));
+      await Daten.speichern(); toast('Gespeichert.'); zeige(neu ? 'start' : 'mehr');
+    }) }, 'Speichern')] };
+};
+async function logoLesen(d) { // verkleinern und als JPEG auf weißem Grund ablegen
+  const b = await createImageBitmap(d), m = Math.min(1, 600 / b.width, 300 / b.height), c = h('canvas', { width: Math.round(b.width * m), height: Math.round(b.height * m) }), x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height);
+  return { w: c.width, h: c.height, jpg: c.toDataURL('image/jpeg', .9).split(',')[1] };
+}
+SEITEN.leistungen = () => ({ titel: 'Arbeiten und Preise', zurueck: ['mehr'], menue: 'mehr', inhalt: [h('p', null, 'Der Preis ist nur ein Vorschlag. Beim Schreiben wird der letzte Preis des Kunden genommen.'),
+  h('button.haupt.breit', { onclick: () => zeige('leistung') }, '+ Neue Arbeit'), h('br'),
+  Daten.liste('services').map(s => h('button.wahl', { onclick: () => zeige('leistung', s.id) }, h('span', null, h('b', null, s.text)), h('span.betrag', null, s.price ? euro(Math.round(s.price * 100)) : 'ohne Preis', h('small', null, s.unit))))] });
+SEITEN.leistung = sid => {
+  const s = sid ? structuredClone(Daten.doc.services.find(x => x.id === sid)) : { id: id(), text: '', unit: 'm²', price: 0 };
+  return { titel: sid ? 'Arbeit ändern' : 'Neue Arbeit', zurueck: ['leistungen'], menue: 'mehr', inhalt: [h('div.karte', null, feld(s, 'text', 'Bezeichnung'), h('label', null, 'Einheit', h('select', { id: 'f-unit', onchange: e => { s.unit = e.target.value; } }, Object.keys(EINHEITEN).map(u => h('option', { selected: u === s.unit }, u)))), feld(s, 'price', 'Preis in € (ohne MwSt.)', { zahl: true })),
+    h('button.haupt.breit', { onclick: abfangen(async () => { if (!s.text) return toast('Bitte eine Bezeichnung eintragen.'); Daten.setzen('services', s); await Daten.speichern(); zeige('leistungen'); }) }, 'Speichern'),
+    sid && h('button.breit.rot', { onclick: abfangen(async () => { Daten.setzen('services', { ...s, deleted: true }); await Daten.speichern(); zeige('leistungen'); }) }, 'Löschen')] };
+};
+
+SEITEN.backup = () => {
+  const g = { owner: '', repo: 'rechnungen-backup', token: '', ...Daten.lokal.github }, an = !!Daten.lokal.github;
+  return { titel: 'Online-Backup', zurueck: [Daten.doc.company ? 'mehr' : 'start'], menue: 'mehr', ohneMenue: !Daten.doc.company, inhalt: [
+    h('p', null, 'Jede fertige Rechnung wird automatisch als PDF in ein privates GitHub-Repository gelegt, dazu alle Daten. Nur einmal einzurichten, die Anleitung liegt beim Programm.'),
+    h('div.karte', null, feld(g, 'owner', 'GitHub-Benutzername', { autocapitalize: 'none' }), feld(g, 'repo', 'Name des privaten Repositorys', { autocapitalize: 'none' }), feld(g, 'token', 'Zugangsschlüssel (Token)', { typ: 'password', hilfe: 'Bleibt nur auf diesem Gerät gespeichert' })),
+    h('button.haupt.riesig', { onclick: abfangen(async () => {
+      if (window.VORSCHAU) return toast('Das geht nur im echten Programm, nicht in der Vorschau.');
+      if (!g.owner || !g.repo || !g.token) return toast('Bitte alle drei Felder ausfüllen.');
+      const alt = Daten.lokal.github; await Sync.laeuft?.catch(() => {});
+      Daten.lokal.github = { owner: g.owner, repo: g.repo, token: g.token.trim() }; Daten.lokal.fernSha = null;
+      try { await sync(); } catch (e) { Daten.lokal.github = alt; Sync.fehler = null; await Daten._schreiben(); throw e; }
+      toast('Verbunden. Alles ist online gesichert.'); zeige(Daten.doc.company ? 'start' : 'firma');
+    }) }, an ? 'Prüfen und speichern' : 'Verbinden'),
+    an && h('button.breit.rot', { onclick: abfangen(async () => { if (await fragen('Backup ausschalten?', 'Neue Rechnungen werden dann nicht mehr online gesichert. Was schon oben liegt, bleibt dort.', 'Ja, ausschalten', 'rot')) { Daten.lokal.github = null; await Daten._schreiben(); malen(); } }) }, 'Backup ausschalten')] };
+};
+SEITEN.datei = () => ({ titel: 'Sicherungsdatei', zurueck: ['mehr'], menue: 'mehr', inhalt: [h('p', null, 'Zusätzlich zum Online-Backup kann man alles in einer Datei speichern, zum Beispiel für einen USB-Stick.'),
+  h('button.haupt.breit', { onclick: abfangen(async () => { const pdfs = {}; let fehlt = 0; for (const r of fertige()) try { pdfs[r.id] = bytesB64(await Daten.pdf(r)); } catch { fehlt++; } herunterladen(`Rechnungen-Sicherung-${isoTag()}.json`, JSON.stringify({ doc: Daten.doc, pdfs }), 'application/json'); if (fehlt) toast(`Gespeichert, aber ${fehlt} PDF-Dateien fehlen auf diesem Gerät.`); }) }, 'Sicherungsdatei speichern'),
+  h('h2', null, 'Zurückholen'), h('p', null, 'Vorhandene Rechnungen gehen dabei nicht verloren, beides wird zusammengeführt.'),
+  h('input', { type: 'file', accept: '.json,application/json', id: 'f-datei', 'aria-label': 'Sicherungsdatei auswählen', onchange: abfangen(async e => {
+    const d = e.target.files[0]; if (!d) return; let j; try { j = JSON.parse(await d.text()); } catch { /* unten */ }
+    if (!Array.isArray(j?.doc?.invoices)) throw new Error('Das ist keine Sicherungsdatei von diesem Programm.');
+    Daten.doc = zusammen(Daten.doc, { ...LEER(), ...j.doc }); await Daten.speichern(Object.entries(j.pdfs || {}).map(([k, v]) => [k, b64zuBytes(v)])); toast('Daten wurden zurückgeholt.'); zeige('start');
+  }) })] });
+
+// ---------- Los geht's ----------
+(async () => {
+  await Daten.laden();
+  try { history.replaceState({ s: ['start'] }, ''); } catch { /* egal */ }
+  malen(); syncBald(500);
+  if (!window.VORSCHAU && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(console.error);
+})();
+// Beim Wegklicken oder Bildschirm-Aus den angefangenen Entwurf sichern
+document.addEventListener('visibilitychange', () => { if (document.hidden) sichern?.(); else syncBald(1000); });

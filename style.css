@@ -1,0 +1,71 @@
+:root { --blau: #0b4a5c; --blau2: #083a48; --bg: #eef1f1; --karte: #fff; --text: #16211f; --leise: #4d5b5a; --rand: #aebab9; --rot: #a3231a; --gruen: #1d6b38; --gelb: #ffd24a; color-scheme: light; }
+* { box-sizing: border-box; min-width: 0; }
+html { font-size: 19px; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-bottom: 6rem; overflow-x: clip; }
+#kopf { background: var(--blau); color: #fff; position: sticky; top: 0; z-index: 5; }
+#kopf > div { max-width: 780px; margin: auto; display: flex; align-items: center; gap: .6rem; padding: .5rem 1rem; min-height: 64px; }
+#kopf h1 { font-size: 1.3rem; margin: 0; flex: 1; line-height: 1.2; overflow-wrap: anywhere; }
+#kopf button { background: #ffffff22; color: #fff; border: 2px solid #ffffff88; min-height: 48px; padding: .2rem .8rem; font-size: 1rem; }
+main { max-width: 780px; margin: auto; padding: 1rem; }
+h2 { font-size: 1.2rem; margin: 1.8rem 0 .6rem; }
+p { margin: .4rem 0 .8rem; }
+button, .knopf { font: inherit; font-weight: 600; min-height: 56px; border-radius: 12px; border: 2px solid var(--blau); background: #fff; color: var(--blau); padding: .5rem 1rem; cursor: pointer; }
+button.haupt { background: var(--blau); color: #fff; }
+button.riesig { width: 100%; min-height: 92px; font-size: 1.45rem; }
+button.breit { width: 100%; margin-top: .7rem; }
+button.rot { border-color: var(--rot); color: var(--rot); }
+button.leise { border-color: var(--rand); color: var(--text); }
+button:active { transform: translateY(1px); }
+button:disabled { opacity: .5; }
+:focus-visible { outline: 4px solid var(--gelb); outline-offset: 2px; box-shadow: 0 0 0 2px var(--text); }
+.karte { background: var(--karte); border-radius: 14px; padding: 1rem; margin-bottom: .8rem; }
+.wahl { display: flex; width: 100%; text-align: left; align-items: center; gap: .8rem; background: #fff; border: 2px solid var(--rand); color: var(--text); margin-bottom: .6rem; min-height: 72px; font-weight: 400; }
+.wahl > span:first-child { flex: 1; overflow-wrap: anywhere; }
+.wahl b { display: block; font-size: 1.1rem; }
+.wahl small, .leisetext { color: var(--leise); font-size: .88rem; }
+.wahl .betrag { font-weight: 700; text-align: right; white-space: nowrap; }
+.wahl .betrag small { display: block; font-weight: 600; }
+.wahl[aria-pressed=true] { border-color: var(--blau); background: #e0eef2; box-shadow: inset 0 0 0 2px var(--blau); }
+label { display: block; font-weight: 600; margin: 0 0 .9rem; }
+label small { font-weight: 400; color: var(--leise); display: block; font-size: .85rem; }
+input, textarea, select { display: block; width: 100%; font: inherit; font-weight: 400; min-height: 56px; border: 2px solid #7b8988; border-radius: 10px; padding: .5rem .7rem; margin-top: .25rem; background: #fff; color: var(--text); }
+input[type=checkbox] { width: 34px; height: 34px; min-height: 0; margin: 0; flex: none; accent-color: var(--blau); }
+.haken { display: flex; align-items: center; gap: .8rem; }
+.reihe { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 .8rem; }
+.reihe.drei { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 .5rem; }
+.reihe.ort { grid-template-columns: 7rem 1fr; }
+button + .karte { margin-top: .8rem; }
+.karte h2 { margin-top: 0; }
+.pos { border: 2px solid var(--rand); }
+.pos footer { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.pos footer b { font-size: 1.15rem; }
+.chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.chips button { min-height: 52px; border-style: solid; font-weight: 600; font-size: .95rem; }
+.summe { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem 0; }
+.summe.gross { font-size: 1.4rem; font-weight: 700; border-top: 3px solid var(--text); margin-top: .3rem; padding-top: .6rem; }
+.zeile { display: flex; justify-content: space-between; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid #d5dcdb; }
+.zeile span:first-child { overflow-wrap: anywhere; }
+.zeile span:last-child { white-space: nowrap; font-weight: 600; }
+.schritte { display: flex; gap: .4rem; margin: 0 0 1.1rem; padding: 0; list-style: none; font-size: .88rem; }
+.schritte li { flex: 1; border-top: 7px solid var(--rand); padding-top: .3rem; color: var(--leise); }
+.schritte li.an { border-color: var(--blau); color: var(--text); font-weight: 700; }
+.weiter { display: grid; grid-template-columns: 1fr 2fr; gap: .7rem; margin-top: 1.4rem; }
+.hinweis { border-radius: 12px; padding: .8rem 1rem; background: #fff3c4; margin-bottom: 1rem; }
+.hinweis.rot { background: #fbe0dd; }
+.hinweis.gut { background: #d9efe0; }
+.status-offen { color: #8a4b00; } .status-spaet { color: var(--rot); } .status-bezahlt { color: var(--gruen); } .status-storniert, .status-storno, .status-entwurf { color: var(--leise); }
+.sicher { display: flex; align-items: center; gap: .6rem; margin-top: 1.4rem; font-size: .92rem; color: var(--leise); }
+.sicher button { min-height: 48px; font-size: .92rem; }
+.sicher span { flex: 1; }
+.fehler { color: var(--rot); font-weight: 700; }
+#menue { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 2px solid var(--rand); display: flex; justify-content: center; padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
+#menue button { flex: 1; max-width: 195px; border: 0; border-radius: 0; min-height: 68px; font-size: .85rem; color: var(--leise); border-top: 5px solid transparent; padding: 0; }
+#menue button[aria-current] { color: var(--blau); border-color: var(--blau); }
+#menue:empty { display: none; }
+#toast { position: fixed; left: 50%; bottom: 6rem; transform: translateX(-50%); background: var(--text); color: #fff; padding: .8rem 1.2rem; border-radius: 12px; width: max-content; max-width: 92vw; z-index: 9; visibility: hidden; }
+#toast.an { visibility: visible; }
+dialog { border: 0; border-radius: 16px; padding: 1.3rem; max-width: min(92vw, 520px); font-size: 1rem; color: var(--text); }
+dialog::backdrop { background: #000a; }
+dialog h2 { margin-top: 0; }
+#logo { max-width: 220px; max-height: 90px; display: block; margin: .5rem 0; }
+@media (max-width: 420px) { html { font-size: 18px; } main { padding: .8rem; } .pos { padding: .8rem; } .reihe.drei input, .reihe.drei select { padding: .4rem; } }
