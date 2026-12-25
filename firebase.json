@@ -1,7 +1,7 @@
 {
   "hosting": {
     "public": ".",
-    "ignore": ["firebase.json", "firestore.rules", "ANLEITUNG.md", "gha-creds-*.json", "**/.*", "**/node_modules/**"],
+    "ignore": ["firebase.json", "firestore.rules", "ANLEITUNG.md", "gha-creds-*.json", "**/.*", "**/.*/**", "**/node_modules/**"],
     "headers": [
       { "source": "**", "headers": [
         { "key": "Cache-Control", "value": "no-cache" },
