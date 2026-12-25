@@ -20,6 +20,18 @@ Im öffentlichen Repository stehen keine Kundendaten. Die beiden Werte in `confi
 6. **Zahnrad → Projekteinstellungen → Allgemein → Meine Apps → Web-App (`</>`)** hinzufügen (ohne Hosting). Aus dem angezeigten Block `apiKey` und `projectId` in die Datei `config.js` im Repository eintragen.
 7. Die Seite öffnen, als Admin anmelden und unter **Mehr → Benutzer → Neuer Benutzer** das Konto für den Stukateur anlegen. Das Startpasswort gibst du ihm persönlich.
 
+## Programm auf Firebase Hosting (statt GitHub Pages)
+
+Das Repository lädt das Programm bei jeder Änderung selbst zu Firebase Hosting hoch (`.github/workflows/hochladen.yml`). Dafür braucht GitHub einmalig einen Zugang, der nur Hosting darf:
+
+1. https://console.cloud.google.com/iam-admin/serviceaccounts?project=rechnungenxxl öffnen, **Dienstkonto erstellen**, Name `github-hochladen`.
+2. Im Schritt „Zugriff gewähren“ drei Rollen hinzufügen: **Firebase Hosting Admin**, **Service Usage Consumer**, **API Keys Viewer** (die deutschen Namen lauten ähnlich, einfach in das Suchfeld tippen). Fertig.
+3. Das neue Dienstkonto anklicken → **Schlüssel → Schlüssel hinzufügen → Neuen Schlüssel erstellen → JSON**. Eine Datei wird heruntergeladen.
+4. Im GitHub-Repository **Settings → Secrets and variables → Actions → New repository secret**: Name `FIREBASE_SERVICE_ACCOUNT`, als Wert den ganzen Inhalt der JSON-Datei. Danach die Datei vom PC löschen.
+5. Unter **Actions → Auf Firebase hochladen → Run workflow** einmal starten. Das Programm läuft dann unter `https://rechnungenxxl.web.app/`.
+
+Danach in `config.js` bei `neueAdresse` die neue Adresse eintragen. Die alte Adresse zeigt dann nur noch den Hinweis auf die neue. Wenn alle Geräte umgestellt sind, kann das Repository auf privat gestellt werden. GitHub Pages schaltet sich dabei ab.
+
 ## Gerät des Stukateurs
 
 1. Die Adresse im Browser öffnen und zum Startbildschirm hinzufügen (iPhone: Teilen → „Zum Home-Bildschirm“, Android/PC: Browser-Menü → „App installieren“). Ab dann **nur über dieses Symbol** öffnen.
