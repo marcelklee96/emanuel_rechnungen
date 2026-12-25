@@ -84,7 +84,6 @@ input[type=file] { border-style: dashed; padding: .8rem; }
 .erechnung { display: flex; gap: .6rem; align-items: flex-start; color: var(--gruen); font-weight: 600; margin: .2rem 0 1rem; }
 .erechnung span { color: var(--text); font-weight: 400; }
 .erechnung b { color: var(--gruen); display: block; }
-.erkarte .erechnung { margin-bottom: .4rem; }
 
 /* Hinweise */
 .hinweis { border-radius: 18px; padding: .9rem 1.1rem; background: #fff3c9; margin-bottom: 1rem; }

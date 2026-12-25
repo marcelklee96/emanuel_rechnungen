@@ -43,7 +43,7 @@ Im öffentlichen Repository stehen keine Kundendaten. Die beiden Werte in `confi
 
 ## E-Rechnung
 
-Jedes PDF enthält automatisch eine E-Rechnung im Format ZUGFeRD (Profil EN 16931). Der Kunde bekommt also einfach das PDF. Wer nur die Daten will, bekommt auf der Seite der Rechnung zusätzlich die reine XML-Datei. Ausstellen müssen Betriebe sie an andere Firmen in Deutschland ab 2027, wenn der Vorjahresumsatz über 800.000 € lag, sonst ab 2028. Kleinunternehmer und Rechnungen an Privatleute sind ausgenommen.
+Jedes PDF enthält automatisch eine E-Rechnung im Format ZUGFeRD (Profil EN 16931). Der Kunde bekommt also einfach das PDF. Ausstellen müssen Betriebe sie an andere Firmen in Deutschland ab 2027, wenn der Vorjahresumsatz über 800.000 € lag, sonst ab 2028. Kleinunternehmer und Rechnungen an Privatleute sind ausgenommen.
 Ausnahme im Programm: Fehlt bei einer Baufirma die USt-IdNr., entsteht ein normales PDF. Das Programm warnt vorher.
 
 ## Aufbewahren

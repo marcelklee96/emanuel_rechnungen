@@ -316,9 +316,7 @@ SEITEN.rechnung = arg => {
       if (await fragen('Rechnung ist gespeichert', `Die Datei „${f.name}“ liegt jetzt im Ordner Downloads. In der E-Mail bitte auf die Büroklammer klicken und diese Datei anhängen.`, 'E-Mail öffnen', 'haupt', 'Schließen')) location.href = m;
     }) }, 'An Kunden schicken'),
     h('button.breit', { onclick: nurEcht(async () => { const f = await datei(); if (handy) { const u = URL.createObjectURL(f); if (!window.open(u, '_blank')) laden(f); } else laden(f); }) }, 'PDF ansehen und drucken'),
-    eRechnungMoeglich(r) ? h('div.karte.erkarte', null, h('p.erechnung', null, icon('haken'), h('span', null, h('b', null, 'E-Rechnung'), ' Das PDF ist zugleich eine E-Rechnung (ZUGFeRD). Einfach das PDF schicken, mehr ist nicht nötig.')),
-      h('button.leise.breit', { onclick: abfangen(async () => herunterladen(pdfName(r).replace(/\.pdf$/, '.xml'), rechnungXml(r), 'application/xml')) }, 'Nur die E-Rechnung als XML-Datei speichern'))
-      : h('div.hinweis', null, 'Diese Rechnung ist ein normales PDF ohne E-Rechnung, weil beim Kunden die USt-IdNr. fehlte.'),
+    !eRechnungMoeglich(r) && h('div.hinweis', null, 'Diese Rechnung ist ein normales PDF ohne E-Rechnung, weil beim Kunden die USt-IdNr. fehlte.'),
     r.status === 'offen' && h('button.breit', { onclick: abfangen(async () => { await setze({ status: 'bezahlt', paidAt: isoTag() }); toast('Als bezahlt eingetragen.'); }) }, icon('haken'), 'Ist bezahlt'),
     r.status === 'bezahlt' && h('button.breit.leise', { onclick: abfangen(() => setze({ status: 'offen', paidAt: null })) }, 'Doch noch nicht bezahlt'),
     h('div.karte', null, h('h2', null, 'Arbeiten'), r.site && h('p', null, 'Baustelle: ' + r.site), r.items.map(p => h('div.zeile', null, h('span', null, `${p.text} (${zahl(p.qty)} ${p.unit})`), h('span', null, euro(zeileCent(p)))))),
