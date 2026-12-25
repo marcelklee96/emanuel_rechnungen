@@ -12,6 +12,13 @@ function h(tag, attr, ...kinder) {
   el.append(...kinder.flat(3).filter(x => x != null && x !== false));
   return el;
 }
+// Kleine Strichsymbole für Menü und Knöpfe
+const SYMBOLE = { start: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z', rechnungen: 'M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M9 13h6M9 17h6', kunden: 'M16 20v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM21 20v-1a4 4 0 0 0-3-3.87M16 4.13a3.5 3.5 0 0 1 0 6.75', mehr: 'M4 7h16M4 12h16M4 17h16', plus: 'M12 5v14M5 12h14', haken: 'M5 12.5l4.5 4.5L19 7.5', pfeil: 'M9 6l6 6-6 6' };
+function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' })) s.setAttribute(k, v);
+  p.setAttribute('d', SYMBOLE[name]); s.append(p); return s;
+}
 const id = () => (crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
 const isoTag = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const plusTage = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return isoTag(new Date(y, m - 1, d + n)); };
@@ -50,7 +57,7 @@ function malen(oben) {
   const s = SEITEN[jetzt[0]](jetzt[1]);
   $('#kopf').replaceChildren(h('div', null, s.zurueck && h('button', { onclick: () => zeige(...s.zurueck) }, '‹ Zurück'), h('h1', null, s.titel)));
   $('#app').replaceChildren(...s.inhalt.flat(3).filter(Boolean));
-  $('#menue').replaceChildren(...(s.ohneMenue ? [] : [['start', 'Start'], ['rechnungen', 'Rechnungen'], ['kunden', 'Kunden'], ['mehr', 'Mehr']].map(([n, t]) => h('button', { onclick: () => zeige(n), 'aria-current': (s.menue || jetzt[0]) === n && 'page' }, t))));
+  $('#menue').replaceChildren(...(s.ohneMenue ? [] : [['start', 'Start'], ['rechnungen', 'Rechnungen'], ['kunden', 'Kunden'], ['mehr', 'Mehr']].map(([n, t]) => h('button', { onclick: () => zeige(n), 'aria-current': (s.menue || jetzt[0]) === n && 'page' }, icon(n), h('span', null, t)))));
   if (oben) scrollTo(0, 0);
 }
 
@@ -65,7 +72,7 @@ function rechnungKarte(r) {
   const [k, t] = statusText(r);
   return h('button.wahl', { onclick: () => zeige(r.status === 'entwurf' ? 'schreiben' : 'rechnung', r.id) },
     h('span', null, h('b', null, r.customer?.name || Daten.doc.customers.find(x => x.id === r.customerId)?.name || 'Noch kein Kunde'), h('small', null, r.number ? `Nr. ${r.number} · ${datum(r.date)}` : 'Noch nicht fertig')),
-    h('span.betrag', null, r.number ? euro(summen(r).brutto) : '', h('small.status-' + k, null, t)));
+    h('span.betrag', null, r.number ? euro(summen(r).brutto) : '', h('small.pille.status-' + k, null, t)));
 }
 const neueste = (a, b) => (b.date + b.number).localeCompare(a.date + a.number, 'de', { numeric: true });
 const fertige = () => Daten.liste('invoices').filter(fertig).sort(neueste);
@@ -102,7 +109,7 @@ const pwFeld = (o, k, t, ac) => { const l = feld(o, k, t, { typ: 'password', cla
 SEITEN.login = () => {
   if (!eingerichtet()) return { titel: 'Rechnungen', ohneMenue: true, inhalt: [h('div.hinweis', null, 'Das Programm ist noch nicht mit dem Online-Dienst verbunden. In der Datei config.js fehlen die Angaben zum Firebase-Projekt (siehe Anleitung).')] };
   const o = { email: Daten.sitzung?.email || '' }, meld = h('p.fehler', { role: 'alert' });
-  return { titel: 'Rechnungen', ohneMenue: true, inhalt: [warnungen(), Daten.sitzung?.abgelaufen && h('div.hinweis', null, 'Bitte neu anmelden. Die Daten auf diesem Gerät sind noch da.'),
+  return { titel: 'Rechnungen', ohneMenue: true, inhalt: [h('div.marke', null, h('img', { src: 'icon-192.png', alt: '', width: 84, height: 84 }), h('p', null, 'Bitte anmelden')), warnungen(), Daten.sitzung?.abgelaufen && h('div.hinweis', null, 'Bitte neu anmelden. Die Daten auf diesem Gerät sind noch da.'),
     formular(async () => {
       meld.textContent = '';
       try { await Daten.anmelden(o.email || '', o.pw || ''); } catch (e) { meld.textContent = e.message; return; }
@@ -134,7 +141,7 @@ SEITEN.konto = () => {
 // ---------- Benutzer verwalten (nur Admin) ----------
 SEITEN.benutzer = () => {
   const box = h('div', null, h('p', null, 'Wird geladen …'));
-  Verwaltung.liste().then(l => { SEITEN.benutzer.liste = l; box.replaceChildren(...(l.length ? l.sort((a, b) => a.name.localeCompare(b.name, 'de')).map(n => h('button.wahl', { onclick: () => zeige('benutzerEins', n.uid) }, h('span', null, h('b', null, n.name || n.email), h('small', null, n.email)), h('span.betrag', null, h('small.' + (n.aktiv ? 'status-bezahlt' : 'status-spaet'), null, n.aktiv ? 'aktiv' : 'gesperrt')))) : [h('p', null, 'Noch keine Benutzer angelegt.')])); },
+  Verwaltung.liste().then(l => { SEITEN.benutzer.liste = l; box.replaceChildren(...(l.length ? l.sort((a, b) => a.name.localeCompare(b.name, 'de')).map(n => h('button.wahl', { onclick: () => zeige('benutzerEins', n.uid) }, h('span', null, h('b', null, n.name || n.email), h('small', null, n.email)), h('span.betrag', null, h('small.pille.' + (n.aktiv ? 'status-bezahlt' : 'status-spaet'), null, n.aktiv ? 'aktiv' : 'gesperrt')))) : [h('p', null, 'Noch keine Benutzer angelegt.')])); },
     e => box.replaceChildren(h('p.fehler', null, e.message)));
   return { titel: 'Benutzer', zurueck: ['mehr'], menue: 'mehr', inhalt: [h('button.haupt.breit', { onclick: () => zeige('benutzerNeu') }, '+ Neuer Benutzer'), h('br'), box] };
 };
@@ -149,7 +156,7 @@ SEITEN.benutzerNeu = () => {
 };
 SEITEN.benutzerEins = uid => {
   const n = SEITEN.benutzer.liste?.find(x => x.uid === uid); if (!n) return SEITEN.benutzer();
-  return { titel: n.name || n.email, zurueck: ['benutzer'], menue: 'mehr', inhalt: [h('div.karte', null, h('b', null, n.name), h('p', null, n.email), h('p', null, h('b.' + (n.aktiv ? 'status-bezahlt' : 'status-spaet'), null, n.aktiv ? 'aktiv' : 'gesperrt'))),
+  return { titel: n.name || n.email, zurueck: ['benutzer'], menue: 'mehr', inhalt: [h('div.karte', null, h('b', null, n.name), h('p', null, n.email), h('p', null, h('b.pille.' + (n.aktiv ? 'status-bezahlt' : 'status-spaet'), null, n.aktiv ? 'aktiv' : 'gesperrt'))),
     h('button.haupt.breit', { onclick: abfangen(async () => { await Daten.kontoWechseln(uid, n.name || n.email); zeige('start'); }) }, 'Seine Rechnungen ansehen'),
     h('button.breit', { onclick: abfangen(async () => { await Konto.passwortMail(n.email); toast('E-Mail zum Ändern des Passworts ist unterwegs.'); }) }, 'E-Mail für neues Passwort schicken'),
     h('button.breit' + (n.aktiv ? '.rot' : ''), { onclick: abfangen(async () => {
@@ -165,9 +172,11 @@ SEITEN.start = () => {
     h('button.haupt.riesig', { onclick: () => zeige('firma') }, 'Firmendaten eintragen'), Daten.sitzung.admin && h('button.breit', { onclick: () => zeige('benutzer') }, 'Benutzer verwalten'), h('button.breit.leise', { onclick: abfangen(abmelden) }, 'Abmelden'), backupZeile()] };
   const offen = fertige().filter(r => r.status === 'offen').reverse(), entw = Daten.liste('invoices').filter(r => !fertig(r));
   return { titel: Daten.doc.company.name, inhalt: [warnungen(),
-    h('button.haupt.riesig', { onclick: abfangen(neueRechnung) }, '+ Neue Rechnung'),
+    h('div.blick', null, h('span', null, !fertige().length ? 'Noch keine Rechnungen' : offen.length ? 'Noch nicht bezahlt' : 'Alle Rechnungen sind bezahlt'),
+      offen.length > 0 && h('b', null, euro(offen.reduce((s, r) => s + summen(r).brutto, 0))), offen.length > 0 && h('small', null, offen.length === 1 ? '1 offene Rechnung' : `${offen.length} offene Rechnungen`)),
+    h('button.haupt.riesig', { onclick: abfangen(neueRechnung) }, icon('plus'), 'Neue Rechnung'),
     entw.length > 0 && [h('h2', null, 'Angefangen'), entw.map(rechnungKarte)],
-    h('h2', null, !fertige().length ? 'Noch keine Rechnungen' : offen.length ? `Noch nicht bezahlt: ${euro(offen.reduce((s, r) => s + summen(r).brutto, 0))}` : 'Alle Rechnungen sind bezahlt'), offen.map(rechnungKarte), backupZeile()] };
+    offen.length > 0 && h('h2', null, 'Offene Rechnungen'), offen.map(rechnungKarte), backupZeile()] };
 };
 async function neueRechnung(vorlage) {
   const heute = isoTag(), r = { id: id(), status: 'entwurf', customerId: vorlage?.customerId || null, items: vorlage?.items ? structuredClone(vorlage.items) : [], from: heute, to: heute, site: vorlage?.site || '', order: vorlage?.order || '', note: '', labor: 0 };
@@ -242,6 +251,7 @@ SEITEN.schreiben = rid => {
       probe.tax === 'S' && [h('div.summe', null, h('span', null, 'Netto'), h('span', null, euro(s.netto))), h('div.summe', null, h('span', null, `MwSt. ${zahl(s.satz)} %`), h('span', null, euro(s.mwst)))],
       h('div.summe.gross', null, h('span', null, 'Gesamt'), h('span', null, euro(s.brutto))),
       probe.tax === 'AE' && h('p', null, 'Ohne MwSt., weil der Kunde eine Baufirma ist (§ 13b).'), probe.tax === 'E' && h('p', null, 'Ohne MwSt. (Kleinunternehmer, § 19).')),
+    eRechnungMoeglich(probe) && h('p.erechnung', null, icon('haken'), 'Wird als E-Rechnung erstellt. Das PDF enthält die Daten für die Buchhaltung des Kunden.'),
     probe.tax === 'AE' && !kunde.ustid && h('div.hinweis', null, 'Beim Kunden fehlt die USt-IdNr. Die Rechnung wird deshalb ein normales PDF und keine E-Rechnung. ', h('button.breit', { onclick: () => zeige('kunde', { id: kunde.id, rechnung: r.id }) }, 'USt-IdNr. eintragen')),
     h('div.karte', { oninput: merken }, kunde.art === 'privat' && feld(r, 'labor', 'Davon Arbeitskosten in € (freiwillig)', { zahl: true, hilfe: 'Mit MwSt. Der Kunde kann sie von der Steuer absetzen.' }),
       feld(r, 'order', 'Auftragsnummer des Kunden (freiwillig)'), feld(r, 'note', 'Bemerkung (freiwillig)', { typ: 'textarea', rows: 2 })),
@@ -298,7 +308,7 @@ SEITEN.rechnung = arg => {
   return { titel: betreff, zurueck: ['start'], menue: 'rechnungen', inhalt: [
     arg.frisch && h('div.hinweis.gut', null, h('b', null, 'Fertig! '), 'Jetzt nur noch an den Kunden schicken.'),
     h('div.karte', null, h('b', null, k.name), h('div.summe.gross', null, h('span', null, 'Gesamt'), h('span', null, euro(s.brutto))),
-      h('p', null, h('b.status-' + sk, null, st), r.status === 'offen' ? `, zahlbar bis ${datum(r.due)}` : r.paidAt ? ` am ${datum(r.paidAt)}` : r.stornoBy ? ` mit Nr. ${r.stornoBy}` : r.stornoOf ? ` zu Nr. ${r.stornoOf}` : '')),
+      h('p', null, h('b.pille.status-' + sk, null, st), r.status === 'offen' ? ` zahlbar bis ${datum(r.due)}` : r.paidAt ? ` am ${datum(r.paidAt)}` : r.stornoBy ? ` mit Nr. ${r.stornoBy}` : r.stornoOf ? ` zu Nr. ${r.stornoOf}` : '')),
     h('button.haupt.riesig', { onclick: nurEcht(async () => {
       const f = await datei();
       if (handy) { try { await navigator.share({ files: [f], title: betreff, text }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
@@ -306,7 +316,10 @@ SEITEN.rechnung = arg => {
       if (await fragen('Rechnung ist gespeichert', `Die Datei „${f.name}“ liegt jetzt im Ordner Downloads. In der E-Mail bitte auf die Büroklammer klicken und diese Datei anhängen.`, 'E-Mail öffnen', 'haupt', 'Schließen')) location.href = m;
     }) }, 'An Kunden schicken'),
     h('button.breit', { onclick: nurEcht(async () => { const f = await datei(); if (handy) { const u = URL.createObjectURL(f); if (!window.open(u, '_blank')) laden(f); } else laden(f); }) }, 'PDF ansehen und drucken'),
-    r.status === 'offen' && h('button.breit', { onclick: abfangen(async () => { await setze({ status: 'bezahlt', paidAt: isoTag() }); toast('Als bezahlt eingetragen.'); }) }, '✓ Ist bezahlt'),
+    eRechnungMoeglich(r) ? h('div.karte.erkarte', null, h('p.erechnung', null, icon('haken'), h('span', null, h('b', null, 'E-Rechnung'), ' Das PDF ist zugleich eine E-Rechnung (ZUGFeRD). Einfach das PDF schicken, mehr ist nicht nötig.')),
+      h('button.leise.breit', { onclick: abfangen(async () => herunterladen(pdfName(r).replace(/\.pdf$/, '.xml'), rechnungXml(r), 'application/xml')) }, 'Nur die E-Rechnung als XML-Datei speichern'))
+      : h('div.hinweis', null, 'Diese Rechnung ist ein normales PDF ohne E-Rechnung, weil beim Kunden die USt-IdNr. fehlte.'),
+    r.status === 'offen' && h('button.breit', { onclick: abfangen(async () => { await setze({ status: 'bezahlt', paidAt: isoTag() }); toast('Als bezahlt eingetragen.'); }) }, icon('haken'), 'Ist bezahlt'),
     r.status === 'bezahlt' && h('button.breit.leise', { onclick: abfangen(() => setze({ status: 'offen', paidAt: null })) }, 'Doch noch nicht bezahlt'),
     h('div.karte', null, h('h2', null, 'Arbeiten'), r.site && h('p', null, 'Baustelle: ' + r.site), r.items.map(p => h('div.zeile', null, h('span', null, `${p.text} (${zahl(p.qty)} ${p.unit})`), h('span', null, euro(zeileCent(p)))))),
     !r.stornoOf && h('button.breit.leise', { onclick: abfangen(() => neueRechnung(r)) }, 'Neue Rechnung mit diesen Angaben'),
