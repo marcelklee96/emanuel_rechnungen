@@ -322,8 +322,8 @@ SEITEN.schreiben = rid => {
 
 const vorbereitet = (r, kunde) => { const f = Daten.doc.company; return { ...r, customer: structuredClone(kunde), company: structuredClone(f), tax: steuerart(f, kunde), rate: f.rate ?? 19, date: isoTag(), due: plusTage(isoTag(), f.dueDays ?? 14) }; };
 function naechsteNummer(jahr) {
-  const f = Daten.doc.company, max = Math.max(f.startYear === +jahr ? (f.startNr || 1) - 1 : 0, ...fertige().map(r => { const [j, n] = r.number.split('-'); return j === jahr ? +n : 0; }));
-  return `${jahr}-${String(max + 1).padStart(3, '0')}`;
+  const f = Daten.doc.company, max = Math.max(f.startYear === +jahr ? (f.startNr || 1) - 1 : 0, ...fertige().map(r => { const m = /(\d{4})-(\d+)$/.exec(r.number); return m && m[1] === jahr ? +m[2] : 0; }));
+  return `${f.prefix ? f.prefix + '-' : ''}${jahr}-${String(max + 1).padStart(3, '0')}`; // gezählt wird je Jahr, egal mit welchem Vorsatz
 }
 async function frischerStand() { // vor der Nummernvergabe den Stand anderer Geräte holen, aber höchstens 8 Sekunden warten
   if (navigator.onLine) await Promise.race([sync().catch(() => {}), new Promise(ok => setTimeout(ok, 8000))]);
@@ -450,11 +450,13 @@ SEITEN.firma = () => {
     h('h2', null, 'Bank'), h('div.karte', null, feld(f, 'iban', 'IBAN'), feld(f, 'bank', 'Name der Bank'), feld(f, 'bic', 'BIC (freiwillig)'), feld(f, 'dueDays', 'Zahlungsziel in Tagen', { zahl: true })),
     h('h2', null, 'Steuer'), h('div.karte', null, feld(f, 'taxno', 'Steuernummer'), feld(f, 'ustid', 'USt-IdNr. (falls vorhanden)'), h('label.haken', null, klein, h('span', null, 'Kleinunternehmer (§ 19)', h('small', null, 'Dann steht nie MwSt. auf der Rechnung. Im Zweifel den Steuerberater fragen.'))), feld(f, 'freistellung', 'Freistellungsbescheinigung § 48b (falls vorhanden)', { hilfe: 'Nummer und „gültig bis“, so wie es auf der Rechnung stehen soll' })),
     h('h2', null, 'Rechnung'), h('div.karte', null, feld(f, 'startNr', `Mit welcher Nummer geht es ${jahr} los?`, { zahl: true, hilfe: `1 ergibt ${jahr}-001. Eine höhere Zahl nehmen, wenn dieses Jahr schon Rechnungen geschrieben wurden.` }),
+      feld(f, 'prefix', 'Vorsatz vor der Rechnungsnummer (freiwillig)', { hilfe: `Meist leer lassen. Mit TEST heißt die nächste Rechnung zum Beispiel TEST-${jahr}-001.`, autocapitalize: 'characters' }),
       h('label', null, 'Logo (freiwillig)', h('input', { type: 'file', accept: 'image/*', id: 'f-logo', onchange: abfangen(async e => { const d = e.target.files[0]; if (d) { f.logo = await logoLesen(d); zeigeLogo(); } }) })), bild),
     h('button.haupt.riesig', { onclick: abfangen(async () => {
       f.iban = (f.iban || '').replace(/\s/g, '').toUpperCase(); f.ustid = (f.ustid || '').replace(/\s/g, '').toUpperCase();
       const m = !f.name ? 'Der Firmenname fehlt.' : !f.street || !f.zip || !f.city ? 'Die Adresse ist nicht vollständig.' : !f.taxno && !f.ustid ? 'Steuernummer oder USt-IdNr. muss auf jeder Rechnung stehen.' : !ibanOk(f.iban) ? 'Die IBAN stimmt nicht. Bitte noch einmal vergleichen.' : '';
       if (m) return toast(m);
+      f.prefix = (f.prefix || '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 10);
       f.startNr = Math.max(1, Math.floor(f.startNr || 1)); f.dueDays = Math.floor(f.dueDays || 0); Daten.firma(f);
       if (!Daten.liste('services').length) [['Innenputz', 'm²'], ['Außenputz', 'm²'], ['Gipsputz glätten', 'm²'], ['Armierungsgewebe einspachteln', 'm²'], ['Eckschienen setzen', 'lfm'], ['Steinteppich verlegen', 'm²'], ['Steinteppich Treppenstufe', 'Stück'], ['Untergrund vorbereiten', 'm²'], ['Arbeitsstunden', 'Std.'], ['Material', 'pauschal'], ['Anfahrt', 'pauschal']].forEach(([text, unit]) => Daten.setzen('services', { id: 'start-' + text, text, unit, price: 0 }));
       await Daten.speichern(); toast('Gespeichert.'); zeige(neu ? 'start' : 'mehr');
