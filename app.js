@@ -61,7 +61,7 @@ SEITEN.umzug = () => ({ titel: 'Neue Adresse', ohneMenue: true, inhalt: [h('div.
   h('p', null, 'Danach das alte Symbol vom Startbildschirm löschen und die neue Seite dort ablegen.')] });
 function malen(oben) {
   if (umgezogen()) jetzt = ['umzug']; else
-  if (RECHT.includes(jetzt[0]) && betreiber()) { /* ohne Anmeldung lesbar */ } else
+  if (jetzt[0] === 'datenschutz' && betreiber() || jetzt[0] === 'impressum' && mitImpressum()) { /* ohne Anmeldung lesbar */ } else
   if (!angemeldet()) jetzt = ['login']; else
   if (Daten.sitzung.pwNeu) jetzt = ['pwPflicht'];
   const s = SEITEN[jetzt[0]](jetzt[1]);
@@ -111,11 +111,11 @@ function warnungen() {
 }
 
 // ---------- Impressum und Datenschutz (ohne Anmeldung lesbar, Angaben aus config.js) ----------
-const RECHT = ['impressum', 'datenschutz'];
-const betreiber = () => { const b = CFG.betreiber; return b && b.name && b.strasse && b.ort && b.email ? b : null; };
-const rechtFuss = () => betreiber() && h('p.fuss', null, h('button.link', { onclick: () => zeige('impressum') }, 'Impressum'), ' · ', h('button.link', { onclick: () => zeige('datenschutz') }, 'Datenschutz'));
+const betreiber = () => { const b = CFG.betreiber; return b && b.name && b.email ? b : null; };
+const mitImpressum = () => { const b = betreiber(); return !!(b && b.strasse && b.ort); }; // ein Impressum braucht eine echte Anschrift
+const rechtFuss = () => betreiber() && h('p.fuss', null, mitImpressum() && h('button.link', { onclick: () => zeige('impressum') }, 'Impressum'), mitImpressum() && ' · ', h('button.link', { onclick: () => zeige('datenschutz') }, 'Datenschutz'));
 const rechtSeite = (titel, teile) => ({ titel, zurueck: [angemeldet() ? 'mehr' : 'login'], ohneMenue: !angemeldet(), menue: 'mehr', inhalt: [h('div.karte.recht', null, teile)] });
-const anschrift = b => h('p', null, b.name, h('br'), b.strasse, h('br'), b.ort);
+const anschrift = b => h('p', null, b.name, b.strasse && h('br'), b.strasse, b.ort && h('br'), b.ort);
 SEITEN.impressum = () => { const b = betreiber(); return rechtSeite('Impressum', [h('h2', null, 'Angaben gemäß § 5 DDG'), anschrift(b),
   h('h2', null, 'Kontakt'), h('p', null, 'E-Mail: ', h('a', { href: 'mailto:' + b.email }, b.email), b.telefon && h('br'), b.telefon && 'Telefon: ' + b.telefon), b.zusatz && h('p', null, b.zusatz),
   h('p', null, 'Diese Seite ist ein Rechnungsprogramm für angemeldete Benutzer. Ein Konto gibt es nur auf Einladung.')]); };

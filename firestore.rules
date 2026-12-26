@@ -23,8 +23,24 @@ service cloud.firestore {
         && request.resource.data.k is string && request.resource.data.k.size() < 200;
       allow read, write: if admin();
     }
-    match /konten/{uid}/{document=**} {
-      allow read, write: if admin() || eigenes(uid);
+    // Datensätze. Eine fertige Rechnung (Schlüssel i_..., nicht mehr Entwurf) braucht das Feld "fest" mit ihrem Inhalt.
+    // Dieses Feld lässt sich danach nie mehr ändern, das Programm liest den Inhalt nur von dort.
+    function entwurf(d) { return d.j.matches('.*"status":"entwurf".*'); }
+    match /konten/{uid}/saetze/{key} {
+      allow read: if admin() || eigenes(uid);
+      allow create: if (admin() || eigenes(uid))
+        && (!key.matches('i_.*') || entwurf(request.resource.data) || request.resource.data.fest is string);
+      allow update: if (admin() || eigenes(uid))
+        && ('fest' in resource.data
+          ? request.resource.data.get('fest', null) == resource.data.fest
+          : !key.matches('i_.*') || entwurf(request.resource.data) || request.resource.data.fest is string);
+      allow delete: if admin() || (eigenes(uid) && !('fest' in resource.data));
+    }
+    // Die PDF-Datei einer Rechnung wird einmal abgelegt und bleibt, wie sie ist.
+    match /konten/{uid}/pdfs/{id} {
+      allow read, create: if admin() || eigenes(uid);
+      allow update: if (admin() || eigenes(uid)) && request.resource.data.b == resource.data.b;
+      allow delete: if admin();
     }
   }
 }

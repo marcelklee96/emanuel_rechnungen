@@ -54,6 +54,10 @@ Danach in `config.js` bei `neueAdresse` die neue Adresse eintragen. Die alte Adr
 - Hat sich ein Benutzer seit der Umstellung noch nie angemeldet oder sein Passwort per E-Mail geändert und sich danach nicht angemeldet, fehlt der Schlüssel. Dann hilft **E-Mail für neues Passwort schicken**.
 - Grenze: Dass wirklich ein neues Passwort gesetzt wurde, kann Firebase ohne Server nicht nachprüfen. Das Programm erzwingt es. Wer die Schnittstelle von Hand bedient und das Ersatzpasswort kennt, könnte die Sperre abhaken, ohne es zu ändern.
 
+## Fertige Rechnungen sind gesperrt
+
+Sobald eine Rechnung fertig gemacht ist, legt das Programm ihren Inhalt zusätzlich im Feld `fest` ab. Die Zugriffsregeln lassen dieses Feld und die PDF-Datei danach nicht mehr ändern, auch nicht für den Admin im Programm. Ändern dürfen sich nur noch „bezahlt“ und der Storno-Vermerk. Löschen kann fertige Rechnungen nur der Admin, im Programm gibt es dafür keinen Knopf. Wer in die Firebase-Konsole kommt, kann technisch alles ändern. Das ist nur der Admin, nicht der Stukateur.
+
 ## Mit dem Steuerberater klären
 
 - Ist er **Kleinunternehmer** (§ 19)? Schalter unter Mehr → Meine Firma.

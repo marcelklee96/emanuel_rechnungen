@@ -3,9 +3,13 @@
 'use strict';
 const LEER = () => ({ version: 1, company: null, customers: [], services: [], invoices: [] });
 const fertig = r => r && r.status !== 'entwurf';
+// Eine fertige Rechnung ändert sich nie wieder. Nur diese Angaben dürfen danach noch wechseln (bezahlt, storniert).
+const WANDELBAR = ['status', 'paidAt', 'stornoBy', 'updatedAt'];
+const festVon = r => JSON.stringify(Object.fromEntries(Object.keys(r).sort().filter(k => !WANDELBAR.includes(k)).map(k => [k, r[k]])));
+const mitFest = (fest, lose) => { const o = {}; for (const k in fest) if (!WANDELBAR.includes(k)) o[k] = fest[k]; for (const k of WANDELBAR) if (lose[k] !== undefined) o[k] = lose[k]; if (!fertig(o) || !o.status) o.status = 'offen'; return o; };
 const CFG = window.FIREBASE || {};
 const eingerichtet = () => !!(CFG.apiKey && CFG.projectId);
-const neuLokal = (konto, kontoName) => ({ konto: konto || null, kontoName: kontoName || '', cursor: null, schmutzig: {}, pdfOffen: [], letzterSync: null });
+const neuLokal = (konto, kontoName) => ({ konto: konto || null, kontoName: kontoName || '', cursor: null, schmutzig: {}, pdfOffen: [], letzterSync: null, fest: {}, festV: 1 });
 const ART = { c: 'customers', s: 'services', i: 'invoices' };
 const bytesB64 = b => { let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
 
@@ -148,7 +152,7 @@ const Daten = {
       this.sitzung = await this._get('kv', 'sitzung') || null;
       this._rev = await this._get('kv', 'rev') || 0;
       this.doc = await this._get('kv', 'daten') || LEER();
-      this.lokal = { ...neuLokal(), ...await this._get('kv', 'lokal') };
+      this.lokal = { ...neuLokal(), festV: 0, ...await this._get('kv', 'lokal') };
       navigator.storage?.persist?.();
     } catch (e) { console.error(e); this.fluechtig = true; }
   },
@@ -193,7 +197,7 @@ const Daten = {
   setzen(liste, satz) { // Datensatz anlegen oder ersetzen
     satz.updatedAt = new Date().toISOString();
     const l = this.doc[liste], i = l.findIndex(x => x.id === satz.id);
-    if (i < 0) l.push(satz); else l[i] = satz;
+    if (i < 0) l.push(satz); else l[i] = liste === 'invoices' && fertig(l[i]) ? mitFest(l[i], satz) : satz;
     this.lokal.schmutzig[`${liste[0]}_${satz.id}`] = 1;
   },
   firma(f) { f.updatedAt = new Date().toISOString(); this.doc.company = f; this.lokal.schmutzig.firma = 1; },
@@ -242,7 +246,7 @@ const Daten = {
 };
 
 // Zwei Datenstände zusammenführen: je Datensatz gewinnt der neuere, eine fertige Rechnung schlägt immer den Entwurf.
-function zusammen(a, b) {
+function zusammen(a, b, fernGilt) { // fernGilt: b kommt aus dem Online-Speicher, dort ist der Inhalt fertiger Rechnungen gesperrt
   if (!b) return a;
   const neuer = (x, y) => (y.updatedAt || '') > (x.updatedAt || '') ? y : x;
   const out = LEER();
@@ -255,6 +259,7 @@ function zusammen(a, b) {
       else if (n === 'invoices' && fertig(x) !== fertig(y)) m.set(y.id, fertig(x) ? x : y);
       else {
         let z = neuer(x, y);
+        if (n === 'invoices' && fertig(x)) z = mitFest(fernGilt ? y : x, z);
         if (n === 'invoices' && (x.stornoBy || y.stornoBy) && !z.stornoBy) z = { ...z, stornoBy: x.stornoBy || y.stornoBy, status: 'storniert' };
         m.set(y.id, z);
       }
@@ -276,32 +281,39 @@ function sync() {
 }
 async function _sync() {
   const l = Daten.lokal, konto = l.konto, pfad = `konten/${konto}`;
+  if (!l.festV) { l.cursor = null; l.fest = {}; l.festV = 1; } // einmal alles holen, damit ältere Rechnungen nachträglich gesperrt werden
   const gleichesKonto = () => { if (Daten.lokal !== l) throw new Error('Das Konto wurde gewechselt.'); };
   for (let runde = 0; runde < 4; runde++) {
     // 1. Holen, was sich online seit dem letzten Mal geändert hat
-    const fern = LEER(), roh = {}; let ab = null;
+    const fern = LEER(), roh = {}, nachsperren = []; let ab = null;
     for (;;) {
       const q = { from: [{ collectionId: 'saetze' }], orderBy: [{ field: { fieldPath: 't' } }, { field: { fieldPath: '__name__' } }], limit: 200 };
       if (ab) q.startAt = { values: [{ timestampValue: ab.t }, { referenceValue: ab.name }], before: false };
       else if (l.cursor) q.where = { fieldFilter: { field: { fieldPath: 't' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: l.cursor } } };
       const docs = (await fs(`/${pfad}:runQuery`, { structuredQuery: q })).filter(x => x.document).map(x => x.document);
       for (const d of docs) {
-        const key = d.name.split('/').pop(), j = d.fields.j.stringValue, satz = JSON.parse(j);
-        roh[key] = j; if (key === 'firma') fern.company = satz; else fern[ART[key[0]]].push(satz);
+        const key = d.name.split('/').pop(), j = d.fields.j.stringValue, f = d.fields.fest?.stringValue; let satz = JSON.parse(j);
+        if (f) { satz = mitFest(JSON.parse(f), satz); l.fest[key] = 1; } else if (key[0] === 'i' && fertig(satz)) nachsperren.push(key);
+        roh[key] = f ? JSON.stringify(satz) : j; if (key === 'firma') fern.company = satz; else fern[ART[key[0]]].push(satz);
         ab = { t: d.fields.t.timestampValue, name: d.name };
       }
       if (docs.length < 200) break;
     }
     gleichesKonto();
     if (ab) {
-      Daten.doc = zusammen(Daten.doc, fern);
+      Daten.doc = zusammen(Daten.doc, fern, true);
       for (const key in roh) if (JSON.stringify(Daten.satz(key)) === roh[key]) delete l.schmutzig[key]; else l.schmutzig[key] = 1;
+      for (const key of nachsperren) l.schmutzig[key] = 1;
       l.cursor = ab.t; await Daten._schreiben();
     }
     // 2. PDFs hochladen (sie ändern sich nie wieder)
     for (const id of [...l.pdfOffen]) {
       const b = await Daten._get('pdf', id);
-      if (b) await schreibe([{ update: { name: fsName(`${pfad}/pdfs/${id}`), fields: { b: { bytesValue: bytesB64(b) } } } }]);
+      if (b) try { await schreibe([{ update: { name: fsName(`${pfad}/pdfs/${id}`), fields: { b: { bytesValue: bytesB64(b) } } } }]); }
+        catch (e) { // online liegt schon ein anderes PDF zu dieser Rechnung, das gilt
+          if (e.code !== 'PERMISSION_DENIED') throw e;
+          await Daten._schreiben([[id, b64zuBytes((await fs(`/${pfad}/pdfs/${id}`)).fields.b.bytesValue)]]);
+        }
       gleichesKonto(); l.pdfOffen = l.pdfOffen.filter(x => x !== id);
     }
     // 3. Eigene Änderungen hochladen
@@ -309,8 +321,10 @@ async function _sync() {
     for (let i = 0; i < keys.length; i += 20) {
       const teil = keys.slice(i, i + 20).map(k => [k, JSON.stringify(Daten.satz(k))]);
       const da = teil.filter(([, j]) => j !== undefined);
-      if (da.length) await schreibe(da.map(([k, j]) => ({ update: { name: fsName(`${pfad}/saetze/${k}`), fields: { j: { stringValue: j } } }, updateTransforms: [{ fieldPath: 't', setToServerValue: 'REQUEST_TIME' }] })));
-      gleichesKonto();
+      const sperren = da.filter(([k]) => k[0] === 'i' && fertig(Daten.satz(k)) && !l.fest[k]).map(([k]) => k);
+      if (da.length) await schreibe(da.map(([k, j]) => ({ update: { name: fsName(`${pfad}/saetze/${k}`), fields: { j: { stringValue: j }, ...(sperren.includes(k) && { fest: { stringValue: festVon(JSON.parse(j)) } }) } },
+        ...(l.fest[k] && { updateMask: { fieldPaths: ['j'] } }), updateTransforms: [{ fieldPath: 't', setToServerValue: 'REQUEST_TIME' }] })));
+      gleichesKonto(); for (const k of sperren) l.fest[k] = 1;
       for (const [k, j] of teil) if (JSON.stringify(Daten.satz(k)) === j) delete l.schmutzig[k]; // inzwischen wieder geändert? Dann bleibt es vorgemerkt
     }
     await Daten._schreiben();
