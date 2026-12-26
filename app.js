@@ -61,6 +61,7 @@ SEITEN.umzug = () => ({ titel: 'Neue Adresse', ohneMenue: true, inhalt: [h('div.
   h('p', null, 'Danach das alte Symbol vom Startbildschirm löschen und die neue Seite dort ablegen.')] });
 function malen(oben) {
   if (umgezogen()) jetzt = ['umzug']; else
+  if (RECHT.includes(jetzt[0]) && betreiber()) { /* ohne Anmeldung lesbar */ } else
   if (!angemeldet()) jetzt = ['login']; else
   if (Daten.sitzung.pwNeu) jetzt = ['pwPflicht'];
   const s = SEITEN[jetzt[0]](jetzt[1]);
@@ -109,6 +110,27 @@ function warnungen() {
   return w.map(t => h('div.hinweis.rot', null, t));
 }
 
+// ---------- Impressum und Datenschutz (ohne Anmeldung lesbar, Angaben aus config.js) ----------
+const RECHT = ['impressum', 'datenschutz'];
+const betreiber = () => { const b = CFG.betreiber; return b && b.name && b.strasse && b.ort && b.email ? b : null; };
+const rechtFuss = () => betreiber() && h('p.fuss', null, h('button.link', { onclick: () => zeige('impressum') }, 'Impressum'), ' · ', h('button.link', { onclick: () => zeige('datenschutz') }, 'Datenschutz'));
+const rechtSeite = (titel, teile) => ({ titel, zurueck: [angemeldet() ? 'mehr' : 'login'], ohneMenue: !angemeldet(), menue: 'mehr', inhalt: [h('div.karte.recht', null, teile)] });
+const anschrift = b => h('p', null, b.name, h('br'), b.strasse, h('br'), b.ort);
+SEITEN.impressum = () => { const b = betreiber(); return rechtSeite('Impressum', [h('h2', null, 'Angaben gemäß § 5 DDG'), anschrift(b),
+  h('h2', null, 'Kontakt'), h('p', null, 'E-Mail: ', h('a', { href: 'mailto:' + b.email }, b.email), b.telefon && h('br'), b.telefon && 'Telefon: ' + b.telefon), b.zusatz && h('p', null, b.zusatz),
+  h('p', null, 'Diese Seite ist ein Rechnungsprogramm für angemeldete Benutzer. Ein Konto gibt es nur auf Einladung.')]); };
+SEITEN.datenschutz = () => { const b = betreiber(), t = (u, ...a) => [h('h2', null, u), a.map(x => h('p', null, x))]; return rechtSeite('Datenschutz', [
+  t('Wer ist verantwortlich?', 'Verantwortlich für diese Seite im Sinne der Datenschutz-Grundverordnung (DSGVO) ist:'), anschrift(b), h('p', null, 'E-Mail: ', h('a', { href: 'mailto:' + b.email }, b.email)),
+  t('Kurz gesagt', 'Diese Seite ist ein Rechnungsprogramm für angemeldete Benutzer. Es gibt keine Werbung, keine Auswertung des Nutzungsverhaltens und keine Cookies. Es werden keine Inhalte von fremden Seiten nachgeladen, auch keine Schriften.'),
+  t('Aufruf der Seite', 'Die Seite liegt bei Firebase Hosting, einem Dienst von Google (Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland). Bei jedem Aufruf verarbeitet Google technisch nötige Angaben, vor allem die IP-Adresse, den Zeitpunkt, die abgerufene Datei und Angaben zum Browser. Google speichert diese Protokolle nach eigenen Angaben für einige Monate, um den Dienst sicher zu betreiben. Rechtsgrundlage ist das berechtigte Interesse an einem sicheren und zuverlässigen Betrieb (Art. 6 Abs. 1 Buchst. f DSGVO).'),
+  t('Anmeldung', 'Für die Anmeldung wird Firebase Authentication von Google genutzt. Gespeichert werden die E-Mail-Adresse, ein nicht lesbarer Abdruck des Passworts, der Zeitpunkt der Anmeldungen und für einige Wochen die dabei verwendete IP-Adresse. Auf Wunsch wird eine E-Mail zum Zurücksetzen des Passworts verschickt. Rechtsgrundlage ist die Bereitstellung des Programms für die Benutzer (Art. 6 Abs. 1 Buchst. b DSGVO).'),
+  t('Daten im Programm', 'Angemeldete Benutzer speichern ihre Firmendaten, Kunden, Leistungen und Rechnungen samt PDF-Dateien. Diese Daten liegen in der Datenbank Cloud Firestore von Google und zusätzlich auf dem eigenen Gerät. Jeder Benutzer sieht nur seine eigenen Daten. Der Betreiber dieser Seite kann als Verwalter zur Hilfe und Wartung darauf zugreifen.', 'Für die Daten der Kunden, die ein Benutzer in seine Rechnungen einträgt, ist dieser Benutzer selbst verantwortlich. Der Betreiber verarbeitet sie nur in dessen Auftrag.'),
+  t('Speicher auf dem Gerät', 'Damit das Programm auch ohne Internet startet, legt der Browser die Programmdateien und die eigenen Daten auf dem Gerät ab (Cache und IndexedDB). Das ist für die Funktion nötig, deshalb braucht es keine Einwilligung (§ 25 Abs. 2 Nr. 2 TDDDG). Beim Abmelden werden die Daten vom Gerät gelöscht.'),
+  t('Empfänger und Übermittlung in andere Länder', 'Google verarbeitet die Daten als Auftragsverarbeiter. Dabei kann auch Google LLC in den USA Zugriff haben, insbesondere bei der Anmeldung. Google LLC ist nach dem Datenschutzrahmen zwischen der EU und den USA zertifiziert, zusätzlich gelten die Standardvertragsklauseln der EU-Kommission. Sonst gibt der Betreiber keine Daten weiter.'),
+  t('Wie lange wird gespeichert?', 'Ein Konto und seine Daten bleiben gespeichert, bis das Konto gelöscht wird. Rechnungen müssen nach dem Steuerrecht acht Jahre aufbewahrt werden. Dafür ist der jeweilige Benutzer verantwortlich.'),
+  t('Ihre Rechte', 'Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit. Einer Verarbeitung auf Grundlage berechtigter Interessen können Sie widersprechen. Dafür genügt eine E-Mail an die oben genannte Adresse. Außerdem können Sie sich bei einer Datenschutz-Aufsichtsbehörde beschweren, zum Beispiel bei der Ihres Bundeslandes.'),
+  h('p.leisetext', null, 'Stand: Dezember 2026')]); };
+
 // ---------- Anmeldung und Konto ----------
 const angemeldet = () => !!Daten.sitzung && !Daten.sitzung.abgelaufen;
 const passwortOk = (a, b) => { const f = (a || '').length < 6 ? 'Das Passwort braucht mindestens 6 Zeichen.' : a !== b ? 'Die beiden Passwörter sind nicht gleich.' : ''; if (f) toast(f); return !f; };
@@ -129,7 +151,7 @@ SEITEN.login = () => {
       if (!await fragen('Passwort vergessen?', `An ${o.email} wird eine E-Mail geschickt. Darin ist ein Link, mit dem man ein neues Passwort festlegt.`, 'E-Mail schicken')) return;
       try { await Konto.passwortMail(o.email); } catch (e) { if (e.code !== 'EMAIL_NOT_FOUND') throw e; }
       toast('Die E-Mail ist unterwegs, falls es das Konto gibt. Bitte auch im Spam-Ordner nachsehen.');
-    }) }, 'Passwort vergessen?')] };
+    }) }, 'Passwort vergessen?'), rechtFuss()] };
 };
 // Nach einem Start- oder Ersatzpasswort vom Admin geht es erst mit einem eigenen Passwort weiter (die Regeln in Firebase sperren bis dahin die Daten)
 SEITEN.pwPflicht = () => {
@@ -415,7 +437,7 @@ SEITEN.kunde = ({ id: kid, rechnung }) => {
 
 // ---------- Einstellungen ----------
 SEITEN.mehr = () => ({ titel: 'Einstellungen', inhalt: [[['firma', 'Meine Firma', 'Adresse, Bank, Steuer, Logo'], ['leistungen', 'Meine Arbeiten und Preise', 'Die Knöpfe beim Rechnungschreiben'], ['konto', 'Mein Konto', 'Passwort ändern, abmelden'], ...(Daten.sitzung?.admin ? [['benutzer', 'Benutzer', 'Konten anlegen, sperren, ansehen']] : []), ['datei', 'Sicherungsdatei', 'Alles in einer Datei speichern oder zurückholen']]
-  .map(([s, t, u]) => h('button.wahl', { onclick: () => zeige(s) }, h('span', null, h('b', null, t), h('small', null, u)), h('span', null, '›'))), backupZeile()] });
+  .map(([s, t, u]) => h('button.wahl', { onclick: () => zeige(s) }, h('span', null, h('b', null, t), h('small', null, u)), h('span', null, '›'))), backupZeile(), rechtFuss()] });
 
 const ibanOk = i => /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(i) && [...(i.slice(4) + i.slice(0, 4)).replace(/[A-Z]/g, c => c.charCodeAt(0) - 55)].reduce((r, z) => (r * 10 + +z) % 97, 0) === 1;
 SEITEN.firma = () => {

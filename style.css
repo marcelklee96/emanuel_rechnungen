@@ -113,3 +113,7 @@ dialog h2 { margin-top: 0; font-size: 1.25rem; }
 [hidden] { display: none !important; }
 @media (max-width: 420px) { html { font-size: 18px; } main { padding: .8rem; } .karte { padding: .9rem; } .reihe.drei input, .reihe.drei select { padding: .4rem; } #menue button { font-size: .74rem; } }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+
+.fuss { text-align: center; color: var(--leise); margin-top: 1.2rem; }
+button.link { background: none; border: 0; box-shadow: none; color: var(--blau2); text-decoration: underline; font-size: 1rem; min-height: 44px; padding: .3rem .5rem; width: auto; }
+.recht h2 { font-size: 1.1rem; margin: 1.1rem 0 .3rem; } .recht h2:first-child { margin-top: 0; } .recht p { margin: .3rem 0 .6rem; }

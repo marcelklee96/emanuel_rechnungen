@@ -5,4 +5,7 @@ window.FIREBASE = {
   projectId: 'rechnungenxxl',
   // Nur nach einem Umzug ausfüllen: Unter jeder anderen Adresse erscheint dann nur noch der Hinweis auf diese.
   neueAdresse: 'https://rechnungenxxl.web.app/',
+  // Wer die Seite betreibt. Erst wenn Name, Anschrift und E-Mail ausgefüllt sind, erscheinen Impressum und Datenschutzerklärung.
+  // Die Angaben sind dann für jeden sichtbar, auch ohne Anmeldung.
+  betreiber: { name: '', strasse: '', ort: '', email: '', telefon: '', zusatz: '' },
 };
