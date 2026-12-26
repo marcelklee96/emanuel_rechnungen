@@ -1,7 +1,7 @@
 // Rechenregeln und E-Rechnung (ZUGFeRD / Factur-X, Profil EN 16931).
 // Beträge werden immer in Cent gerechnet, damit keine Rundungsfehler entstehen.
 'use strict';
-const EINHEITEN = { 'm²': 'MTK', 'lfm': 'MTR', 'Std.': 'HUR', 'Tag': 'DAY', 'Stück': 'H87', 'pauschal': 'LS', 'kg': 'KGM', 'Sack': 'SA' };
+const EINHEITEN = { 'm²': 'MTK', 'lfm': 'MTR', 'Std.': 'HUR', 'Tag': 'DAY', 'Stück': 'H87', 'pauschal': 'LS', 'kg': 'KGM', 'Liter': 'LTR', 'Sack': 'SA' };
 const TEXT_13B = 'Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)';
 const TEXT_19 = 'Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung (§ 19 UStG)';
 
