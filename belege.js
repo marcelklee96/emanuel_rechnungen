@@ -127,13 +127,15 @@ async function kiEintragen(e, x) {
   const b = structuredClone(da), n = fuellen(b); if (!n && !b.kiWarten) return; delete b.kiWarten; artVorschlagen(b);
   Daten.setzen('receipts', b); await Daten.speichern(); if (jetzt[0] === 'ausgaben') malen();
 }
+let kiLaufend = 0;
 function kiStarten(e, f, by, nochmal) { // beim zweiten Mal bleibt auch das Datum, wie es ist
   e.ki = 'laeuft'; e.tag = nochmal ? null : e.b.date;
+  kiLaufend++;
   (navigator.onLine ? belegKiLesen(f, by) : Promise.reject(spaeter('kein Internet'))).then(x => kiEintragen(e, x), async err => {
     console.warn(err); e.ki = err.spaeter ? 'spaeter' : 'fehler'; e.kiFehler = err instanceof SyntaxError ? 'die Antwort war nicht lesbar' : err.message;
     if (belegEntwurf === e) { if (err.spaeter) e.b.kiWarten = e.tag || '-'; if (jetzt[0] === 'beleg') $('#ki-stand')?.replaceWith(kiStand(e)); return; }
     if (err.spaeter) await kiMerken(e.b.id, e.tag || '-');
-  });
+  }).finally(() => { kiLaufend--; });
 }
 // Was wegen Limit oder fehlendem Internet nicht gelesen wurde, steht mit "kiWarten" im Beleg (mit dem vorbelegten Datum, das noch
 // ersetzt werden darf). Solange das Programm offen ist, wird es alle 5 Minuten und gleich beim Öffnen nachgeholt.

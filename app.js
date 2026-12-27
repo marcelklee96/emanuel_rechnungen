@@ -500,12 +500,28 @@ SEITEN.datei = () => ({ titel: 'Sicherungsdatei', zurueck: ['mehr'], menue: 'meh
     Daten.doc = zusammen(Daten.doc, { ...LEER(), ...j.doc }); Daten.allesGeaendert(); await Daten.speichern(Object.entries(j.pdfs || {}).map(([k, v]) => [k, b64zuBytes(v)])); toast('Daten wurden zurückgeholt.'); zeige('start');
   }) })] });
 
+// ---------- Neue Fassung ----------
+// Bleibt das Programm tagelang offen, liefe es sonst mit einer alten Fassung weiter. Deshalb wird ab und zu nachgesehen, ob es eine
+// neue gibt, und dann neu geladen. Nur auf Übersichtsseiten, damit nichts Eingetipptes verloren geht.
+const Fassung = {
+  bekannt: null, letzte: 0,
+  async lesen() { return (await Promise.all(['app.js', 'belege.js', 'daten.js', 'rechnung.js', 'pdf.js', 'style.css'].map(async d => { const a = await fetch(d, { method: 'HEAD', cache: 'no-store' }); if (!a.ok) throw new Error(d); return a.headers.get('etag') || a.headers.get('last-modified') || ''; }))).join('|'); },
+  stoert: () => !['start', 'rechnungen', 'ausgaben', 'kunden', 'mehr'].includes(jetzt[0]) || !!sichern || !!belegEntwurf || kiLaufend > 0 || kiHoltNach || $('#dlg').open || !!document.activeElement?.matches?.('input, textarea, select'),
+  async pruefen(sofort) {
+    if (window.VORSCHAU || !navigator.onLine || !sofort && Date.now() - this.letzte < 60000) return;
+    this.letzte = Date.now(); const neu = await this.lesen();
+    if (this.bekannt === null) this.bekannt = neu; else if (neu !== this.bekannt && !this.stoert()) location.reload();
+  },
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden) Fassung.pruefen().catch(() => {}); });
+setInterval(() => Fassung.pruefen().catch(() => {}), 10 * 60000);
+
 // ---------- Los geht's ----------
 (async () => {
   await Daten.laden();
   try { history.replaceState({ s: ['start'] }, ''); } catch { /* egal */ }
   Daten.sitzung?.abgelaufen || await Promise.race([Daten.doc.company ? null : sync().catch(() => {}), new Promise(ok => setTimeout(ok, 6000))]);
-  malen(); syncBald(500); Konto.kiHolen().catch(() => {}).then(kiNachholen).catch(console.warn);
+  malen(); syncBald(500); Konto.kiHolen().catch(() => {}).then(kiNachholen).catch(console.warn); Fassung.pruefen(true).catch(() => {});
   if (!window.VORSCHAU && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(console.error);
 })();
 // Beim Wegklicken oder Bildschirm-Aus den angefangenen Entwurf sichern
