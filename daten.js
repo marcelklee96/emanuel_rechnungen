@@ -95,6 +95,12 @@ const Konto = {
       }
     })().finally(() => { this._neu = null; });
   },
+  // Hat der Admin inzwischen einen Schlüssel für das automatische Lesen von Belegen hinterlegt oder entfernt?
+  async kiHolen() {
+    const s = Daten.sitzung; if (!s || s.admin || s.abgelaufen || Daten.fluechtig) return;
+    const ki = (await fs('/nutzer/' + s.uid)).fields?.ki?.stringValue || '';
+    if (Daten.sitzung === s && ki !== (s.ki || '')) { s.ki = ki; await Daten._sitzungSpeichern(); }
+  },
   passwortMail: email => netz(`${AUTH}sendOobCode?key=${CFG.apiKey}`, { requestType: 'PASSWORD_RESET', email: email.trim() }),
   async passwortAendern(alt, neu) {
     const d = Daten.sitzung;
@@ -111,9 +117,9 @@ const Konto = {
 const Verwaltung = {
   async liste() {
     const a = await fs('/nutzer?pageSize=300');
-    return (a.documents || []).map(d => ({ uid: d.name.split('/').pop(), email: d.fields?.email?.stringValue || '', name: d.fields?.name?.stringValue || '', aktiv: d.fields?.aktiv?.booleanValue === true, pwNeu: d.fields?.pwNeu?.booleanValue === true }));
+    return (a.documents || []).map(d => ({ uid: d.name.split('/').pop(), email: d.fields?.email?.stringValue || '', name: d.fields?.name?.stringValue || '', aktiv: d.fields?.aktiv?.booleanValue === true, pwNeu: d.fields?.pwNeu?.booleanValue === true, ki: d.fields?.ki?.stringValue || '' }));
   },
-  _doc: n => ({ update: { name: fsName('nutzer/' + n.uid), fields: { email: { stringValue: n.email }, name: { stringValue: n.name }, aktiv: { booleanValue: !!n.aktiv }, pwNeu: { booleanValue: !!n.pwNeu } } } }),
+  _doc: n => ({ update: { name: fsName('nutzer/' + n.uid), fields: { email: { stringValue: n.email }, name: { stringValue: n.name }, aktiv: { booleanValue: !!n.aktiv }, pwNeu: { booleanValue: !!n.pwNeu }, ...(n.ki && { ki: { stringValue: n.ki } }) } } }),
   _schluessel: (uid, k, k2) => ({ update: { name: fsName('schluessel/' + uid), fields: { k: { stringValue: k }, ...(k2 && { k2: { stringValue: k2 } }) } } }),
   setzen(n) { return schreibe([this._doc(n)]); },
   async anlegen(name, email, pw) { // der Benutzer muss das Startpasswort bei der ersten Anmeldung ersetzen
@@ -246,7 +252,7 @@ const Daten = {
       if (e.code !== 'PERMISSION_DENIED') throw e;
       let n = null; try { n = await netz(`${FS()}/nutzer/${s.uid}`, null, s.token); } catch (e2) { if (e2.status !== 404 && e2.code !== 'PERMISSION_DENIED') throw e2; }
       if (n?.fields?.aktiv?.booleanValue !== true) throw new Error('Dieses Konto ist gesperrt oder noch nicht freigeschaltet.');
-      s.name = n.fields.name?.stringValue || ''; s.pwNeu = n.fields.pwNeu?.booleanValue === true; s.offen = k;
+      s.name = n.fields.name?.stringValue || ''; s.pwNeu = n.fields.pwNeu?.booleanValue === true; s.ki = n.fields.ki?.stringValue || ''; s.offen = k;
     }
     await this._kette;
     if (this.sitzung?.uid !== s.uid || this.lokal.konto !== s.uid) {

@@ -126,6 +126,7 @@ SEITEN.datenschutz = () => { const b = betreiber(), t = (u, ...a) => [h('h2', nu
   t('Anmeldung', 'Für die Anmeldung wird Firebase Authentication von Google genutzt. Gespeichert werden die E-Mail-Adresse, ein nicht lesbarer Abdruck des Passworts, der Zeitpunkt der Anmeldungen und für einige Wochen die dabei verwendete IP-Adresse. Auf Wunsch wird eine E-Mail zum Zurücksetzen des Passworts verschickt. Rechtsgrundlage ist die Bereitstellung des Programms für die Benutzer (Art. 6 Abs. 1 Buchst. b DSGVO).'),
   t('Daten im Programm', 'Angemeldete Benutzer speichern ihre Firmendaten, Kunden, Leistungen und Rechnungen samt PDF-Dateien, außerdem Belege für ihre Ausgaben als Foto oder PDF-Datei. Diese Daten liegen in der Datenbank Cloud Firestore von Google und zusätzlich auf dem eigenen Gerät. Die Datenbank steht in einem Rechenzentrum in Frankfurt am Main (Standort europe-west3). Jeder Benutzer sieht nur seine eigenen Daten. Der Betreiber dieser Seite kann als Verwalter zur Hilfe und Wartung darauf zugreifen.', 'Für die Daten der Kunden, die ein Benutzer in seine Rechnungen einträgt, ist dieser Benutzer selbst verantwortlich. Der Betreiber verarbeitet sie nur in dessen Auftrag.'),
   t('Speicher auf dem Gerät', 'Damit das Programm auch ohne Internet startet, legt der Browser die Programmdateien und die eigenen Daten auf dem Gerät ab (Cache und IndexedDB). Das ist für die Funktion nötig, deshalb braucht es keine Einwilligung (§ 25 Abs. 2 Nr. 2 TDDDG). Beim Abmelden werden die Daten vom Gerät gelöscht.'),
+  t('Belege automatisch lesen', 'Nur wenn der Betreiber es für ein Konto eingeschaltet hat: Ein neu aufgenommener Beleg (Foto oder PDF-Datei) wird an Mistral AI (15 rue des Halles, 75001 Paris, Frankreich) übermittelt, damit Datum, Betrag und Aussteller automatisch gelesen werden. Mistral AI ist dabei Auftragsverarbeiter. Ohne diese Einschaltung geht kein Beleg an Mistral AI.'),
   t('Empfänger und Übermittlung in andere Länder', 'Google verarbeitet die Daten als Auftragsverarbeiter. Dabei kann auch Google LLC in den USA Zugriff haben, insbesondere bei der Anmeldung. Google LLC ist nach dem Datenschutzrahmen zwischen der EU und den USA zertifiziert, zusätzlich gelten die Standardvertragsklauseln der EU-Kommission. Sonst gibt der Betreiber keine Daten weiter.'),
   t('Wie lange wird gespeichert?', 'Ein Konto und seine Daten bleiben gespeichert, bis das Konto gelöscht wird. Rechnungen und Belege müssen nach dem Steuerrecht acht Jahre aufbewahrt werden. Dafür ist der jeweilige Benutzer verantwortlich.'),
   t('Ihre Rechte', 'Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit. Einer Verarbeitung auf Grundlage berechtigter Interessen können Sie widersprechen. Dafür genügt eine E-Mail an die oben genannte Adresse. Außerdem können Sie sich bei einer Datenschutz-Aufsichtsbehörde beschweren, zum Beispiel bei der Ihres Bundeslandes.'),
@@ -206,6 +207,11 @@ SEITEN.benutzerEins = uid => {
       if (n.aktiv && !await fragen('Benutzer sperren?', 'Er kommt dann nicht mehr an seine Online-Daten. Gelöscht wird nichts, und es lässt sich jederzeit wieder freigeben.', 'Ja, sperren', 'rot')) return;
       n.aktiv = !n.aktiv; await Verwaltung.setzen(n); malen();
     }) }, n.aktiv ? 'Benutzer sperren' : 'Wieder freigeben'),
+    h('div.karte', null, h('h2', null, 'Belege automatisch lesen'),
+      h('p', null, n.ki ? `✓ Eingeschaltet. Der hinterlegte Schlüssel endet auf …${n.ki.slice(-4)}.` : 'Ausgeschaltet. Mit einem Schlüssel von Mistral AI liest das Programm Datum, Betrag und Händler von einem Foto ab. Das Foto geht dafür an Mistral AI in Frankreich.'),
+      h('label', null, n.ki ? 'Anderen Schlüssel hinterlegen' : 'Schlüssel von Mistral AI', h('input', { type: 'text', id: 'f-ki', autocomplete: 'off', spellcheck: 'false' })),
+      h('button.breit', { onclick: abfangen(async () => { const k = $('#f-ki').value.trim(); if (!/^[A-Za-z0-9_-]{20,100}$/.test(k)) return toast('Das sieht nicht wie ein Schlüssel aus.'); n.ki = k; await Verwaltung.setzen(n); toast('Gespeichert. Es gilt, sobald der Benutzer das Programm neu öffnet.'); malen(); }) }, 'Schlüssel speichern'),
+      n.ki && h('button.breit.leise', { onclick: abfangen(async () => { n.ki = ''; await Verwaltung.setzen(n); toast('Ausgeschaltet.'); malen(); }) }, 'Ausschalten und Schlüssel entfernen')),
     h('p.leisetext', null, 'Ganz löschen lässt sich ein Konto nur in der Firebase-Konsole.')] };
 };
 
@@ -499,7 +505,7 @@ SEITEN.datei = () => ({ titel: 'Sicherungsdatei', zurueck: ['mehr'], menue: 'meh
   await Daten.laden();
   try { history.replaceState({ s: ['start'] }, ''); } catch { /* egal */ }
   Daten.sitzung?.abgelaufen || await Promise.race([Daten.doc.company ? null : sync().catch(() => {}), new Promise(ok => setTimeout(ok, 6000))]);
-  malen(); syncBald(500);
+  malen(); syncBald(500); Konto.kiHolen().catch(() => {});
   if (!window.VORSCHAU && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(console.error);
 })();
 // Beim Wegklicken oder Bildschirm-Aus den angefangenen Entwurf sichern

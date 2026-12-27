@@ -98,3 +98,13 @@ Unter „Ausgaben“ werden Quittungen und Rechnungen für die eigenen Ausgaben 
 - Der kostenlose Speicher von Firebase fasst 1.000 MB, das reicht für mehrere tausend Belege. Der Verbrauch steht unten auf der Seite „Ausgaben“.
 - Das Foto ersetzt nicht von selbst den Zettel. Ob Papierbelege nach dem Fotografieren weggeworfen werden dürfen, entscheidet der Steuerberater.
 
+## Belege automatisch lesen (freiwillig)
+
+Ohne weiteres Zutun wird kein Beleg an einen KI-Dienst geschickt. Der Admin kann das Lesen je Benutzer einschalten:
+
+1. Bei [Mistral AI](https://console.mistral.ai/) ein Konto anlegen (kostenloser Tarif „Experiment“, braucht eine Handynummer, keine Kreditkarte) und einen API-Schlüssel erzeugen.
+2. In den Datenschutz-Einstellungen bei Mistral abwählen, dass die Daten zum Trainieren genutzt werden.
+3. Im Programm unter „Mehr“ → „Benutzer“ → Benutzer auswählen → „Belege automatisch lesen“ den Schlüssel eintragen.
+
+Der Schlüssel liegt nur im geschützten Eintrag `nutzer/<Benutzer>` (Feld `ki`), nie im Quelltext. Der Benutzer bekommt ihn beim nächsten Öffnen des Programms. Danach geht jeder neu aufgenommene Beleg (Foto oder PDF) an `api.mistral.ai`, Modell `mistral-small-latest`. Die Antwort füllt nur Felder, die noch leer sind. E-Rechnungen werden weiterhin ohne KI gelesen. Ist das kostenlose Kontingent aufgebraucht oder das Netz weg, trägt man von Hand ein.
+
