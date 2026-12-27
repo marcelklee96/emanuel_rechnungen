@@ -105,7 +105,7 @@ Ohne weiteres Zutun wird kein Beleg an einen KI-Dienst geschickt. Der Admin kann
 1. Bei [Groq](https://console.groq.com/) ein Konto anlegen (kostenloser Tarif, keine Kreditkarte) und unter „API Keys“ einen Schlüssel erzeugen. Er beginnt mit `gsk_`.
 2. Im Programm unter „Mehr“ → „Benutzer“ → Benutzer auswählen → „Belege automatisch lesen“ den Schlüssel eintragen.
 
-Der Schlüssel liegt nur im geschützten Eintrag `nutzer/<Benutzer>` (Feld `ki`), nie im Quelltext. Der Benutzer bekommt ihn beim nächsten Öffnen des Programms. Danach geht jeder neu aufgenommene Beleg als Bild an Groq in den USA. Die Antwort füllt nur Felder, die noch leer sind.
+Der Schlüssel liegt nur im geschützten Eintrag `nutzer/<Benutzer>` (Feld `ki`), nie im Quelltext. Der Benutzer bekommt ihn beim nächsten Öffnen des Programms. Danach geht jeder neu aufgenommene Beleg als Bild an Groq in den USA. Gelesen werden Datum, Betrag, Händler, Art, Rechnungsnummer und die gekauften Artikel mit Menge. Die Antwort füllt nur Felder, die noch leer sind.
 
 - Aus eingescannten PDF-Dateien wird das Bild der Seite herausgeholt. PDF-Dateien ohne Bild (zum Beispiel Rechnungen aus einem Online-Shop) kann Groq so nicht lesen, dort trägt man von Hand ein. E-Rechnungen liest das Programm selbst, ohne KI.
 - Ist das kostenlose Tageskontingent aufgebraucht oder das Netz weg, trägt man ebenfalls von Hand ein.
