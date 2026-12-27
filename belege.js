@@ -57,7 +57,7 @@ async function belegKiLesen(f, by) {
   let a; try { a = await fetch(KI.url, { method: 'POST', signal: AbortSignal.timeout?.(60000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + Daten.sitzung.ki },
     body: JSON.stringify({ model: KI.modell, temperature: 0, max_tokens: 300, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: auftrag }, { role: 'user', content: [{ type: 'text', text: 'Lies diesen Beleg.' }, teil] }] }) }); }
   catch { throw new Error('keine Verbindung'); }
-  if (!a.ok) throw new Error(a.status === 401 ? 'der Schlüssel wird nicht angenommen' : a.status === 429 ? 'das kostenlose Kontingent ist gerade aufgebraucht' : 'Fehler ' + a.status);
+  if (!a.ok) throw new Error(a.status === 401 ? 'der Schlüssel wird nicht angenommen' : a.status === 402 ? 'bei Mistral ist noch kein Tarif gewählt' : a.status === 429 ? 'das kostenlose Kontingent ist gerade aufgebraucht' : 'Fehler ' + a.status);
   let t = (await a.json()).choices?.[0]?.message?.content; if (Array.isArray(t)) t = t.map(x => x.text || '').join('');
   const j = JSON.parse(String(t).replace(/^```(json)?|```$/g, '').trim()) || {}, text = (v, n) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '';
   const tag = text(j.datum, 10), zeit = Date.parse(tag), betrag = Math.round((typeof j.betrag === 'string' ? liesZahl(j.betrag) : j.betrag) * 100);
