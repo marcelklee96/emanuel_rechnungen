@@ -108,6 +108,7 @@ Ohne weiteres Zutun wird kein Beleg an einen KI-Dienst geschickt. Der Admin kann
 Der Schlüssel liegt nur im geschützten Eintrag `nutzer/<Benutzer>` (Feld `ki`), nie im Quelltext. Der Benutzer bekommt ihn beim nächsten Öffnen des Programms. Danach geht jeder neu aufgenommene Beleg als Bild an Groq in den USA. Gelesen werden Datum, Betrag, Händler, Art, Rechnungsnummer und die gekauften Artikel mit Menge. Die Antwort füllt nur Felder, die noch leer sind.
 
 - Aus eingescannten PDF-Dateien wird das Bild der Seite herausgeholt. PDF-Dateien ohne Bild (zum Beispiel Rechnungen aus einem Online-Shop) kann Groq so nicht lesen, dort trägt man von Hand ein. E-Rechnungen liest das Programm selbst, ohne KI.
-- Ist das kostenlose Tageskontingent aufgebraucht oder das Netz weg, trägt man ebenfalls von Hand ein.
+- Ist das kostenlose Kontingent aufgebraucht oder das Netz weg, bleibt der Beleg vorgemerkt („wird noch gelesen“). Solange das Programm offen ist, versucht es das Lesen alle 5 Minuten erneut, außerdem bei jedem Öffnen.
+- Die KI verliest sich manchmal beim Betrag. Er wird deshalb nur eingetragen, wenn die Summenzeile oder die Summe der Artikelpreise ihn bestätigt. Sonst bleibt das Feld leer.
 - Nimmt Groq das Modell aus dem Angebot, meldet das Programm einen Fehler. Dann in `belege.js` bei `KI_DIENSTE` den Namen des neuen Modells mit Bilderkennung eintragen ([Liste](https://console.groq.com/docs/vision)).
 - Ein Schlüssel von Mistral AI geht auch, dort kostet die Nutzung seit Herbst 2026 aber Geld.

@@ -505,7 +505,7 @@ SEITEN.datei = () => ({ titel: 'Sicherungsdatei', zurueck: ['mehr'], menue: 'meh
   await Daten.laden();
   try { history.replaceState({ s: ['start'] }, ''); } catch { /* egal */ }
   Daten.sitzung?.abgelaufen || await Promise.race([Daten.doc.company ? null : sync().catch(() => {}), new Promise(ok => setTimeout(ok, 6000))]);
-  malen(); syncBald(500); Konto.kiHolen().catch(() => {});
+  malen(); syncBald(500); Konto.kiHolen().catch(() => {}).then(kiNachholen).catch(console.warn);
   if (!window.VORSCHAU && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(console.error);
 })();
 // Beim Wegklicken oder Bildschirm-Aus den angefangenen Entwurf sichern
