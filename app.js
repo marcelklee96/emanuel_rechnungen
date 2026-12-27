@@ -303,7 +303,7 @@ SEITEN.schreiben = rid => {
       r.items.map(p => h('div.zeile', null, h('span', null, p.text, h('br'), h('small.leisetext', null, `${zahl(p.qty)} ${p.unit} × ${euro(Math.round(p.price * 100))}`)), h('span', null, euro(zeileCent(p))))),
       probe.tax === 'S' && [h('div.summe', null, h('span', null, 'Netto'), h('span', null, euro(s.netto))), h('div.summe', null, h('span', null, `MwSt. ${zahl(s.satz)} %`), h('span', null, euro(s.mwst)))],
       h('div.summe.gross', null, h('span', null, 'Gesamt'), h('span', null, euro(s.brutto))),
-      probe.tax === 'AE' && h('p', null, 'Ohne MwSt., weil der Kunde eine Baufirma ist (§ 13b).'), probe.tax === 'E' && h('p', null, 'Ohne MwSt. (Kleinunternehmer, § 19).')),
+      probe.tax === 'AE' && h('p', null, 'Ohne MwSt., weil der Kunde eine Baufirma ist (§ 13b).'), probe.tax === 'E' && h('p', null, 'Ohne MwSt. (Kleinunternehmer, § 19).'), probe.company.dank && h('p.leisetext', null, probe.company.dank)),
     eRechnungMoeglich(probe) && h('p.erechnung', null, icon('haken'), 'Wird als E-Rechnung erstellt. Das PDF enthält die Daten für die Buchhaltung des Kunden.'),
     probe.tax === 'AE' && !kunde.ustid && h('div.hinweis', null, 'Beim Kunden fehlt die USt-IdNr. Die Rechnung wird deshalb ein normales PDF und keine E-Rechnung. ', h('button.breit', { onclick: () => zeige('kunde', { id: kunde.id, rechnung: r.id }) }, 'USt-IdNr. eintragen')),
     h('div.karte', { oninput: merken }, kunde.art === 'privat' && feld(r, 'labor', 'Davon Arbeitskosten in € (freiwillig)', { zahl: true, hilfe: 'Mit MwSt. Der Kunde kann sie von der Steuer absetzen.' }),
@@ -320,7 +320,7 @@ SEITEN.schreiben = rid => {
     }) }, 'Entwurf löschen'))] };
 };
 
-const vorbereitet = (r, kunde) => { const f = Daten.doc.company; return { ...r, customer: structuredClone(kunde), company: structuredClone(f), tax: steuerart(f, kunde), rate: f.rate ?? 19, date: isoTag(), due: plusTage(isoTag(), f.dueDays ?? 14) }; };
+const vorbereitet = (r, kunde) => { const f = Daten.doc.company; return { ...r, customer: structuredClone(kunde), company: { ...structuredClone(f), dank: f.dank ?? DANK }, tax: steuerart(f, kunde), rate: f.rate ?? 19, date: isoTag(), due: plusTage(isoTag(), f.dueDays ?? 14) }; };
 function naechsteNummer(jahr) {
   const f = Daten.doc.company, max = Math.max(f.startYear === +jahr ? (f.startNr || 1) - 1 : 0, ...fertige().map(r => { const m = /(\d{4})-(\d+)$/.exec(r.number); return m && m[1] === jahr ? +m[2] : 0; }));
   return `${f.prefix ? f.prefix + '-' : ''}${jahr}-${String(max + 1).padStart(3, '0')}`; // gezählt wird je Jahr, egal mit welchem Vorsatz
@@ -443,6 +443,7 @@ const ibanOk = i => /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(i) && [...(i.slice(4) 
 SEITEN.firma = () => {
   const neu = !Daten.doc.company, jahr = new Date().getFullYear(), f = structuredClone(Daten.doc.company) || { rate: 19, dueDays: 14, startYear: jahr, startNr: 1 };
   if (f.startYear !== jahr) { f.startYear = jahr; f.startNr = 1; }
+  f.dank ??= DANK;
   const bild = h('div'), zeigeLogo = () => bild.replaceChildren(...(f.logo ? [h('img', { id: 'logo', alt: 'Logo', src: 'data:image/jpeg;base64,' + f.logo.jpg }), h('button.rot', { onclick: () => { f.logo = null; zeigeLogo(); } }, 'Logo entfernen')] : [])); zeigeLogo();
   const klein = h('input', { type: 'checkbox', id: 'f-klein', checked: f.klein, onchange: e => { f.klein = e.target.checked; } });
   return { titel: 'Meine Firma', zurueck: [neu ? 'start' : 'mehr'], menue: 'mehr', ohneMenue: neu, inhalt: [
@@ -451,11 +452,14 @@ SEITEN.firma = () => {
     h('h2', null, 'Steuer'), h('div.karte', null, feld(f, 'taxno', 'Steuernummer'), feld(f, 'ustid', 'USt-IdNr. (falls vorhanden)'), h('label.haken', null, klein, h('span', null, 'Kleinunternehmer (§ 19)', h('small', null, 'Dann steht nie MwSt. auf der Rechnung. Im Zweifel den Steuerberater fragen.'))), feld(f, 'freistellung', 'Freistellungsbescheinigung § 48b (falls vorhanden)', { hilfe: 'Nummer und „gültig bis“, so wie es auf der Rechnung stehen soll' })),
     h('h2', null, 'Rechnung'), h('div.karte', null, feld(f, 'startNr', `Mit welcher Nummer geht es ${jahr} los?`, { zahl: true, hilfe: `1 ergibt ${jahr}-001. Eine höhere Zahl nehmen, wenn dieses Jahr schon Rechnungen geschrieben wurden.` }),
       feld(f, 'prefix', 'Vorsatz vor der Rechnungsnummer (freiwillig)', { hilfe: `Meist leer lassen. Mit TEST heißt die nächste Rechnung zum Beispiel TEST-${jahr}-001.`, autocapitalize: 'characters' }),
+      feld(f, 'dank', 'Dankesspruch unter der Rechnung', { typ: 'textarea', rows: 2, maxlength: 300, hilfe: 'Steht unten auf jeder neuen Rechnung. Leer lassen, wenn keiner gewünscht ist.' }),
       h('label', null, 'Logo (freiwillig)', h('input', { type: 'file', accept: 'image/*', id: 'f-logo', onchange: abfangen(async e => { const d = e.target.files[0]; if (d) { f.logo = await logoLesen(d); zeigeLogo(); } }) })), bild),
     h('button.haupt.riesig', { onclick: abfangen(async () => {
       f.iban = (f.iban || '').replace(/\s/g, '').toUpperCase(); f.ustid = (f.ustid || '').replace(/\s/g, '').toUpperCase();
       const m = !f.name ? 'Der Firmenname fehlt.' : !f.street || !f.zip || !f.city ? 'Die Adresse ist nicht vollständig.' : !f.taxno && !f.ustid ? 'Steuernummer oder USt-IdNr. muss auf jeder Rechnung stehen.' : !ibanOk(f.iban) ? 'Die IBAN stimmt nicht. Bitte noch einmal vergleichen.' : '';
       if (m) return toast(m);
+      f.dank = (f.dank || '').trim();
+      const fremd = [...f.dank.normalize('NFC')].find(c => c !== '\n' && !druckbar(c)); if (fremd) return toast(`Das Zeichen ${fremd} im Dankesspruch kann nicht gedruckt werden. Bitte herausnehmen.`);
       f.prefix = (f.prefix || '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 10);
       f.startNr = Math.max(1, Math.floor(f.startNr || 1)); f.dueDays = Math.floor(f.dueDays || 0); Daten.firma(f);
       if (!Daten.liste('services').length) [['Innenputz', 'm²'], ['Außenputz', 'm²'], ['Gipsputz glätten', 'm²'], ['Armierungsgewebe einspachteln', 'm²'], ['Eckschienen setzen', 'lfm'], ['Steinteppich verlegen', 'm²'], ['Steinteppich Treppenstufe', 'Stück'], ['Untergrund vorbereiten', 'm²'], ['Arbeitsstunden', 'Std.'], ['Material', 'pauschal'], ['Anfahrt', 'pauschal']].forEach(([text, unit]) => Daten.setzen('services', { id: 'start-' + text, text, unit, price: 0 }));

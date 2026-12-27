@@ -71,6 +71,9 @@ ${r.stornoOf ? `<ram:InvoiceReferencedDocument>${tag('IssuerAssignedID', r.storn
 const zahlungstext = r => r.stornoOf ? `Storno zur Rechnung ${r.stornoOf} vom ${datum(r.stornoDate)}. Der Betrag ist nicht zu zahlen.`
   : `Zahlbar bis ${datum(r.due)} ohne Abzug. Bitte die Rechnungsnummer ${r.number} angeben.`;
 
+// Dankesspruch unter der Rechnung, änderbar unter „Meine Firma“. Leer heißt: keiner.
+const DANK = 'Vielen Dank für Ihr Vertrauen und die gute Zusammenarbeit!';
+
 // Pflichthinweise, die unter den Summen stehen
 function hinweise(r) {
   const t = [], f = r.company;

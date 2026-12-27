@@ -8,6 +8,7 @@ async function packen(b) {
   return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
 }
 const glyph = (f, ch) => { const c = ch.codePointAt(0); return f.cmap[c] ?? f.cmap[ch.normalize('NFD').codePointAt(0)] ?? f.cmap[63]; };
+const druckbar = ch => window.FONTS.regular.cmap[ch.codePointAt(0)] !== undefined;
 const breite = (t, gr, f) => { let w = 0; for (const ch of t) w += f.w[glyph(f, ch)]; return w * gr / 1000; };
 function umbrechen(text, max, gr, f) {
   const out = [];
@@ -87,6 +88,10 @@ async function rechnungPdf(r) {
   y += 16;
   const unten = [[zahlungstext(r), r.stornoOf ? R : B], ...hinweise(r).filter(t => !t.startsWith('Baustelle: ')).map(t => [t, R])];
   for (const [t, fo] of unten) { const zz = umbrechen(t, RE - L, 10, fo); for (const z of zz) { platz(14); T(z, L, y, 10, fo); y += 14; } y += 5; }
+  if (f.dank && !r.stornoOf) { // bleibt als Block zusammen
+    const zz = umbrechen(f.dank, RE - L, 10.5, R); platz(8 + zz.length * 15); y += 8;
+    for (const z of zz) { T(z, L, y, 10.5); y += 15; }
+  }
   // Fußzeile auf jeder Seite
   const fuss = [[f.name, f.owner && f.owner !== f.name ? 'Inhaber: ' + f.owner : '', f.street, `${f.zip} ${f.city}`], [f.phone && 'Tel. ' + f.phone, f.email, f.taxno && 'Steuernummer ' + f.taxno, f.ustid && 'USt-IdNr. ' + f.ustid], [f.bank, 'IBAN ' + f.iban.replace(/\s/g, '').replace(/(.{4})(?=.)/g, '$1 '), f.bic && 'BIC ' + f.bic]];
   seiten.forEach((o, i) => {
