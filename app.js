@@ -13,7 +13,7 @@ function h(tag, attr, ...kinder) {
   return el;
 }
 // Kleine Strichsymbole für Menü und Knöpfe
-const SYMBOLE = { start: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z', rechnungen: 'M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M9 13h6M9 17h6', kunden: 'M16 20v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM21 20v-1a4 4 0 0 0-3-3.87M16 4.13a3.5 3.5 0 0 1 0 6.75', mehr: 'M4 7h16M4 12h16M4 17h16', plus: 'M12 5v14M5 12h14', haken: 'M5 12.5l4.5 4.5L19 7.5', pfeil: 'M9 6l6 6-6 6' };
+const SYMBOLE = { start: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z', rechnungen: 'M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M9 13h6M9 17h6', kunden: 'M16 20v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM21 20v-1a4 4 0 0 0-3-3.87M16 4.13a3.5 3.5 0 0 1 0 6.75', mehr: 'M4 7h16M4 12h16M4 17h16', plus: 'M12 5v14M5 12h14', ausgaben: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', kamera: 'M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', haken: 'M5 12.5l4.5 4.5L19 7.5', pfeil: 'M9 6l6 6-6 6' };
 function icon(name) {
   const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
   for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' })) s.setAttribute(k, v);
@@ -67,7 +67,7 @@ function malen(oben) {
   const s = SEITEN[jetzt[0]](jetzt[1]);
   $('#kopf').replaceChildren(h('div', null, s.zurueck && h('button', { onclick: () => zeige(...s.zurueck) }, '‹ Zurück'), h('h1', null, s.titel), angemeldet() && !window.VORSCHAU && ['start', 'mehr'].includes(jetzt[0]) && h('button', { onclick: abfangen(abmelden) }, 'Abmelden')));
   $('#app').replaceChildren(...s.inhalt.flat(3).filter(Boolean));
-  $('#menue').replaceChildren(...(s.ohneMenue ? [] : [['start', 'Start'], ['rechnungen', 'Rechnungen'], ['kunden', 'Kunden'], ['mehr', 'Mehr']].map(([n, t]) => h('button', { onclick: () => zeige(n), 'aria-current': (s.menue || jetzt[0]) === n && 'page' }, icon(n), h('span', null, t)))));
+  $('#menue').replaceChildren(...(s.ohneMenue ? [] : [['start', 'Start'], ['rechnungen', 'Rechnungen'], ['ausgaben', 'Ausgaben'], ['kunden', 'Kunden'], ['mehr', 'Mehr']].map(([n, t]) => h('button', { onclick: () => zeige(n), 'aria-current': (s.menue || jetzt[0]) === n && 'page' }, icon(n), h('span', null, t)))));
   if (oben) scrollTo(0, 0);
 }
 
@@ -124,10 +124,10 @@ SEITEN.datenschutz = () => { const b = betreiber(), t = (u, ...a) => [h('h2', nu
   t('Kurz gesagt', 'Diese Seite ist ein Rechnungsprogramm für angemeldete Benutzer. Es gibt keine Werbung, keine Auswertung des Nutzungsverhaltens und keine Cookies. Es werden keine Inhalte von fremden Seiten nachgeladen, auch keine Schriften.'),
   t('Aufruf der Seite', 'Die Seite liegt bei Firebase Hosting, einem Dienst von Google (Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland). Bei jedem Aufruf verarbeitet Google technisch nötige Angaben, vor allem die IP-Adresse, den Zeitpunkt, die abgerufene Datei und Angaben zum Browser. Google speichert diese Protokolle nach eigenen Angaben für einige Monate, um den Dienst sicher zu betreiben. Rechtsgrundlage ist das berechtigte Interesse an einem sicheren und zuverlässigen Betrieb (Art. 6 Abs. 1 Buchst. f DSGVO).'),
   t('Anmeldung', 'Für die Anmeldung wird Firebase Authentication von Google genutzt. Gespeichert werden die E-Mail-Adresse, ein nicht lesbarer Abdruck des Passworts, der Zeitpunkt der Anmeldungen und für einige Wochen die dabei verwendete IP-Adresse. Auf Wunsch wird eine E-Mail zum Zurücksetzen des Passworts verschickt. Rechtsgrundlage ist die Bereitstellung des Programms für die Benutzer (Art. 6 Abs. 1 Buchst. b DSGVO).'),
-  t('Daten im Programm', 'Angemeldete Benutzer speichern ihre Firmendaten, Kunden, Leistungen und Rechnungen samt PDF-Dateien. Diese Daten liegen in der Datenbank Cloud Firestore von Google und zusätzlich auf dem eigenen Gerät. Die Datenbank steht in einem Rechenzentrum in Frankfurt am Main (Standort europe-west3). Jeder Benutzer sieht nur seine eigenen Daten. Der Betreiber dieser Seite kann als Verwalter zur Hilfe und Wartung darauf zugreifen.', 'Für die Daten der Kunden, die ein Benutzer in seine Rechnungen einträgt, ist dieser Benutzer selbst verantwortlich. Der Betreiber verarbeitet sie nur in dessen Auftrag.'),
+  t('Daten im Programm', 'Angemeldete Benutzer speichern ihre Firmendaten, Kunden, Leistungen und Rechnungen samt PDF-Dateien, außerdem Belege für ihre Ausgaben als Foto oder PDF-Datei. Diese Daten liegen in der Datenbank Cloud Firestore von Google und zusätzlich auf dem eigenen Gerät. Die Datenbank steht in einem Rechenzentrum in Frankfurt am Main (Standort europe-west3). Jeder Benutzer sieht nur seine eigenen Daten. Der Betreiber dieser Seite kann als Verwalter zur Hilfe und Wartung darauf zugreifen.', 'Für die Daten der Kunden, die ein Benutzer in seine Rechnungen einträgt, ist dieser Benutzer selbst verantwortlich. Der Betreiber verarbeitet sie nur in dessen Auftrag.'),
   t('Speicher auf dem Gerät', 'Damit das Programm auch ohne Internet startet, legt der Browser die Programmdateien und die eigenen Daten auf dem Gerät ab (Cache und IndexedDB). Das ist für die Funktion nötig, deshalb braucht es keine Einwilligung (§ 25 Abs. 2 Nr. 2 TDDDG). Beim Abmelden werden die Daten vom Gerät gelöscht.'),
   t('Empfänger und Übermittlung in andere Länder', 'Google verarbeitet die Daten als Auftragsverarbeiter. Dabei kann auch Google LLC in den USA Zugriff haben, insbesondere bei der Anmeldung. Google LLC ist nach dem Datenschutzrahmen zwischen der EU und den USA zertifiziert, zusätzlich gelten die Standardvertragsklauseln der EU-Kommission. Sonst gibt der Betreiber keine Daten weiter.'),
-  t('Wie lange wird gespeichert?', 'Ein Konto und seine Daten bleiben gespeichert, bis das Konto gelöscht wird. Rechnungen müssen nach dem Steuerrecht acht Jahre aufbewahrt werden. Dafür ist der jeweilige Benutzer verantwortlich.'),
+  t('Wie lange wird gespeichert?', 'Ein Konto und seine Daten bleiben gespeichert, bis das Konto gelöscht wird. Rechnungen und Belege müssen nach dem Steuerrecht acht Jahre aufbewahrt werden. Dafür ist der jeweilige Benutzer verantwortlich.'),
   t('Ihre Rechte', 'Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit. Einer Verarbeitung auf Grundlage berechtigter Interessen können Sie widersprechen. Dafür genügt eine E-Mail an die oben genannte Adresse. Außerdem können Sie sich bei einer Datenschutz-Aufsichtsbehörde beschweren, zum Beispiel bei der Ihres Bundeslandes.'),
   h('p.leisetext', null, 'Stand: Dezember 2026')]); };
 
@@ -228,6 +228,7 @@ SEITEN.start = () => {
     h('div.blick', null, h('span', null, !fertige().length ? 'Noch keine Rechnungen' : offen.length ? 'Noch nicht bezahlt' : 'Alle Rechnungen sind bezahlt'),
       offen.length > 0 && h('b', null, euro(offen.reduce((s, r) => s + summen(r).brutto, 0))), offen.length > 0 && h('small', null, offen.length === 1 ? '1 offene Rechnung' : `${offen.length} offene Rechnungen`)),
     h('button.haupt.riesig', { onclick: abfangen(neueRechnung) }, icon('plus'), 'Neue Rechnung'),
+    amHandy() ? belegKnopf('breit', [icon('kamera'), 'Beleg fotografieren'], true) : belegKnopf('breit', [icon('ausgaben'), 'Beleg für eine Ausgabe hochladen'], false),
     entw.length > 0 && [h('h2', null, 'Angefangen'), entw.map(rechnungKarte)],
     offen.length > 0 && h('h2', null, 'Offene Rechnungen'), offen.map(rechnungKarte), backupZeile()] };
 };
@@ -412,6 +413,9 @@ function csv(jahr, l) {
   herunterladen(`Rechnungen-${jahr}.csv`, '\uFEFF' + [kopf, ...zeilen].map(a => a.map(q).join(';')).join('\r\n'), 'text/csv');
 }
 
+// ---------- Ausgaben und Belege (siehe belege.js) ----------
+SEITEN.ausgaben = seiteAusgaben; SEITEN.beleg = seiteBeleg; SEITEN.belegeSenden = seiteBelegeSenden;
+
 // ---------- Kunden ----------
 SEITEN.kunden = () => ({ titel: 'Kunden', inhalt: [h('button.haupt.breit', { onclick: () => zeige('kunde', { neu: true }) }, '+ Neuer Kunde'), h('br'),
   kundenNachHaeufigkeit().map(k => h('button.wahl', { onclick: () => zeige('kunde', { id: k.id }) }, h('span', null, h('b', null, k.name), h('small', null, `${k.street}, ${k.zip} ${k.city}`)), h('span', null, '›')))] });
@@ -481,7 +485,7 @@ SEITEN.leistung = sid => {
     sid && h('button.breit.rot', { onclick: abfangen(async () => { Daten.setzen('services', { ...s, deleted: true }); await Daten.speichern(); zeige('leistungen'); }) }, 'Löschen')] };
 };
 
-SEITEN.datei = () => ({ titel: 'Sicherungsdatei', zurueck: ['mehr'], menue: 'mehr', inhalt: [h('p', null, 'Zusätzlich zum Online-Speicher kann man alles in einer Datei speichern, zum Beispiel für einen USB-Stick. Diese Datei ist nicht mit dem Passwort geschützt, also gut aufheben.'),
+SEITEN.datei = () => ({ titel: 'Sicherungsdatei', zurueck: ['mehr'], menue: 'mehr', inhalt: [h('p', null, 'Zusätzlich zum Online-Speicher kann man alles in einer Datei speichern, zum Beispiel für einen USB-Stick. Diese Datei ist nicht mit dem Passwort geschützt, also gut aufheben. Die Fotos der Belege sind nicht darin, dafür gibt es unter „Ausgaben“ die Datei für den Steuerberater.'),
   h('button.haupt.breit', { onclick: abfangen(async () => { const pdfs = {}; let fehlt = 0; for (const r of fertige()) try { pdfs[r.id] = bytesB64(await Daten.pdf(r)); } catch { fehlt++; } herunterladen(`Rechnungen-Sicherung-${isoTag()}.json`, JSON.stringify({ doc: Daten.doc, pdfs }), 'application/json'); if (fehlt) toast(`Gespeichert, aber ${fehlt} PDF-Dateien fehlen auf diesem Gerät.`); }) }, 'Sicherungsdatei speichern'),
   h('h2', null, 'Zurückholen'), h('p', null, 'Vorhandene Rechnungen gehen dabei nicht verloren, beides wird zusammengeführt.'),
   h('input', { type: 'file', accept: '.json,application/json', id: 'f-datei', 'aria-label': 'Sicherungsdatei auswählen', onchange: abfangen(async e => {

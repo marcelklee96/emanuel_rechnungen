@@ -1,7 +1,7 @@
 // Speichern auf dem Gerät (IndexedDB), Anmeldung und Online-Speicher über Firebase (Konten + Firestore).
 // Es wird keine fremde Bibliothek geladen, alles läuft über die offenen Schnittstellen von Firebase.
 'use strict';
-const LEER = () => ({ version: 1, company: null, customers: [], services: [], invoices: [] });
+const LEER = () => ({ version: 1, company: null, customers: [], services: [], invoices: [], receipts: [] });
 const fertig = r => r && r.status !== 'entwurf';
 // Eine fertige Rechnung ändert sich nie wieder. Nur diese Angaben dürfen danach noch wechseln (bezahlt, storniert).
 const WANDELBAR = ['status', 'paidAt', 'stornoBy', 'updatedAt'];
@@ -9,8 +9,9 @@ const festVon = r => JSON.stringify(Object.fromEntries(Object.keys(r).sort().fil
 const mitFest = (fest, lose) => { const o = {}; for (const k in fest) if (!WANDELBAR.includes(k)) o[k] = fest[k]; for (const k of WANDELBAR) if (lose[k] !== undefined) o[k] = lose[k]; if (!fertig(o) || !o.status) o.status = 'offen'; return o; };
 const CFG = window.FIREBASE || {};
 const eingerichtet = () => !!(CFG.apiKey && CFG.projectId);
-const neuLokal = (konto, kontoName) => ({ konto: konto || null, kontoName: kontoName || '', cursor: null, schmutzig: {}, pdfOffen: [], letzterSync: null, fest: {}, festV: 1 });
-const ART = { c: 'customers', s: 'services', i: 'invoices' };
+const neuLokal = (konto, kontoName) => ({ konto: konto || null, kontoName: kontoName || '', cursor: null, schmutzig: {}, pdfOffen: [], belegOffen: [], belegWeg: [], letzterSync: null, fest: {}, festV: 1 });
+const ART = { c: 'customers', s: 'services', i: 'invoices', r: 'receipts' };
+const TEIL = 900000; // ein Dokument im Online-Speicher fasst knapp 1 MB, größere Belege werden in Teile zerlegt
 const bytesB64 = b => { let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
 
 // ---------- Netz ----------
@@ -141,7 +142,7 @@ const Daten = {
   fluechtig: false, _db: null, _pdf: new Map(), _rev: 0, _kette: Promise.resolve(),
 
   async laden() {
-    if (window.VORSCHAU) { this.doc = window.VORSCHAU; this.fluechtig = true; this.sitzung = { uid: 'vorschau', email: 'vorschau@example.de' }; this.lokal = neuLokal('vorschau'); return; }
+    if (window.VORSCHAU) { this.doc = { ...LEER(), ...window.VORSCHAU }; this.fluechtig = true; this.sitzung = { uid: 'vorschau', email: 'vorschau@example.de' }; this.lokal = neuLokal('vorschau'); return; }
     try {
       indexedDB.deleteDatabase('rechnungen'); // Testdaten der ersten Fassung ohne Konten
       this._db = await new Promise((ok, no) => {
@@ -151,7 +152,7 @@ const Daten = {
       });
       this.sitzung = await this._get('kv', 'sitzung') || null;
       this._rev = await this._get('kv', 'rev') || 0;
-      this.doc = await this._get('kv', 'daten') || LEER();
+      this.doc = { ...LEER(), ...await this._get('kv', 'daten') };
       this.lokal = { ...neuLokal(), festV: 0, ...await this._get('kv', 'lokal') };
       navigator.storage?.persist?.();
     } catch (e) { console.error(e); this.fluechtig = true; }
@@ -162,7 +163,7 @@ const Daten = {
   // Alle Schreibvorgänge laufen nacheinander. Änderungen aus einem zweiten Fenster werden zusammengeführt.
   _schreiben(pdfs = []) { const p = this._kette.then(() => this._schreib(pdfs)); this._kette = p.catch(() => {}); return p; },
   async _schreib(pdfs) {
-    if (this.fluechtig) { pdfs.forEach(([id, b]) => this._pdf.set(id, b)); return; }
+    if (this.fluechtig) { pdfs.forEach(([id, b]) => b ? this._pdf.set(id, b) : this._pdf.delete(id)); return; }
     for (;;) {
       const rev = await this._get('kv', 'rev') || 0;
       if (rev !== this._rev) {
@@ -171,10 +172,12 @@ const Daten = {
         if (s?.uid !== this.sitzung?.uid || l?.konto !== this.lokal.konto) { location.reload(); await new Promise(() => {}); }
         this.doc = zusammen(this.doc, await this._get('kv', 'daten'));
         Object.assign(this.lokal.schmutzig, l.schmutzig); this.lokal.pdfOffen = [...new Set([...this.lokal.pdfOffen, ...l.pdfOffen])];
+        this.lokal.belegOffen = [...new Set([...this.lokal.belegOffen, ...(l.belegOffen || [])])];
+        for (const w of l.belegWeg || []) if (!this.lokal.belegWeg.some(x => x.id === w.id)) this.lokal.belegWeg.push(w);
         if (!l.cursor || l.cursor < this.lokal.cursor) this.lokal.cursor = l.cursor;
         this._rev = rev;
       }
-      if (await this._tausch(rev, t => { t.objectStore('kv').put(this.doc, 'daten'); t.objectStore('kv').put(this.lokal, 'lokal'); for (const [id, b] of pdfs) t.objectStore('pdf').put(b, id); })) return;
+      if (await this._tausch(rev, t => { t.objectStore('kv').put(this.doc, 'daten'); t.objectStore('kv').put(this.lokal, 'lokal'); for (const [id, b] of pdfs) b ? t.objectStore('pdf').put(b, id) : t.objectStore('pdf').delete(id); })) return;
     }
   },
   // Schreibt nur, wenn seit "rev" niemand anderes geschrieben hat
@@ -204,8 +207,26 @@ const Daten = {
   allesGeaendert() { if (this.doc.company) this.lokal.schmutzig.firma = 1; for (const a in ART) for (const x of this.doc[ART[a]]) this.lokal.schmutzig[`${a}_${x.id}`] = 1; },
   satz(key) { return key === 'firma' ? this.doc.company || undefined : this.doc[ART[key[0]]]?.find(x => x.id === key.slice(2)); },
   liste(n) { return this.doc[n].filter(x => !x.deleted); },
-  ungesichert() { return Object.keys(this.lokal.schmutzig).length + this.lokal.pdfOffen.length; },
+  ungesichert() { return Object.keys(this.lokal.schmutzig).length + this.lokal.pdfOffen.length + this.lokal.belegOffen.length + this.lokal.belegWeg.length; },
   fremdesKonto() { return !!this.sitzung?.admin && this.lokal.konto !== this.sitzung.uid; },
+
+  // Belege (Ausgaben): Die Angaben sind ein normaler Datensatz, die Fotos und PDFs liegen daneben und ändern sich nie.
+  async belegSpeichern(b, neu = [], weg = []) { // neu: [[Datei-ID, Bytes]], weg: [{ id, n }]
+    this.setzen('receipts', b); const l = this.lokal;
+    for (const [fid] of neu) if (!l.belegOffen.includes(fid)) l.belegOffen.push(fid);
+    for (const f of weg) { l.belegOffen = l.belegOffen.filter(x => x !== f.id); if (!l.belegWeg.some(x => x.id === f.id)) l.belegWeg.push({ id: f.id, n: f.n }); }
+    await this._schreiben([...neu.map(([fid, by]) => ['b:' + fid, by]), ...weg.map(f => ['b:' + f.id, null])]); syncBald();
+  },
+  async belegDatei(f) {
+    const da = this.fluechtig ? this._pdf.get('b:' + f.id) : await this._get('pdf', 'b:' + f.id);
+    if (da) return da;
+    if (!this.fluechtig && !this.lokal.belegOffen.includes(f.id)) { // anderes Gerät: aus dem Online-Speicher holen
+      const teile = []; for (let i = 0; i < f.n; i++) teile.push(b64zuBytes((await fs(`/konten/${this.lokal.konto}/belege/${teilName(f.id, i)}`)).fields.b.bytesValue));
+      const b = new Uint8Array(teile.reduce((s, t) => s + t.length, 0)); let o = 0; for (const t of teile) { b.set(t, o); o += t.length; }
+      await this._schreiben([['b:' + f.id, b]]); return b;
+    }
+    throw new Error('Diese Datei liegt nicht auf diesem Gerät.');
+  },
 
   async pdf(r) {
     const da = this.fluechtig ? this._pdf.get(r.id) : await this._get('pdf', r.id);
@@ -251,9 +272,9 @@ function zusammen(a, b, fernGilt) { // fernGilt: b kommt aus dem Online-Speicher
   const neuer = (x, y) => (y.updatedAt || '') > (x.updatedAt || '') ? y : x;
   const out = LEER();
   out.company = !a.company ? b.company : !b.company ? a.company : neuer(a.company, b.company);
-  for (const n of ['customers', 'services', 'invoices']) {
-    const m = new Map(a[n].map(x => [x.id, x]));
-    for (const y of b[n]) {
+  for (const n of Object.values(ART)) {
+    const m = new Map((a[n] || []).map(x => [x.id, x]));
+    for (const y of b[n] || []) {
       const x = m.get(y.id);
       if (!x) m.set(y.id, y);
       else if (n === 'invoices' && fertig(x) !== fertig(y)) m.set(y.id, fertig(x) ? x : y);
@@ -270,7 +291,9 @@ function zusammen(a, b, fernGilt) { // fernGilt: b kommt aus dem Online-Speicher
 }
 
 // ---------- Abgleich mit dem Online-Speicher ----------
-// Jeder Datensatz ist ein Dokument unter konten/<Benutzer>/saetze, jedes PDF eines unter konten/<Benutzer>/pdfs.
+// Jeder Datensatz ist ein Dokument unter konten/<Benutzer>/saetze, jedes PDF eines unter konten/<Benutzer>/pdfs,
+// jede Datei eines Belegs eines (oder bei großen Dateien mehrere) unter konten/<Benutzer>/belege.
+const teilName = (fid, i) => i ? `${fid}-${i}` : fid;
 const pdfName = r => `${r.number} ${r.customer.name.replace(/[^\p{L}\p{N} .&-]/gu, '').trim().slice(0, 60)}.pdf`;
 const Sync = { laeuft: null, fehler: null, melden: () => {}, abgemeldet: () => {} };
 function sync() {
@@ -328,7 +351,22 @@ async function _sync() {
       for (const [k, j] of teil) if (JSON.stringify(Daten.satz(k)) === j) delete l.schmutzig[k]; // inzwischen wieder geändert? Dann bleibt es vorgemerkt
     }
     await Daten._schreiben();
-    if (!Daten.ungesichert()) break;
+    if (!Object.keys(l.schmutzig).length && !l.pdfOffen.length) break;
+  }
+  // 4. Dateien der Belege hochladen und entfernte Dateien online löschen
+  try {
+    for (const fid of [...l.belegOffen]) {
+      const b = await Daten._get('pdf', 'b:' + fid);
+      if (b) for (let i = 0; i * TEIL < b.length; i++) await schreibe([{ update: { name: fsName(`${pfad}/belege/${teilName(fid, i)}`), fields: { b: { bytesValue: bytesB64(b.subarray(i * TEIL, (i + 1) * TEIL)) } } } }]);
+      gleichesKonto(); l.belegOffen = l.belegOffen.filter(x => x !== fid); await Daten._schreiben();
+    }
+    for (const w of [...l.belegWeg]) {
+      await schreibe(Array.from({ length: w.n }, (_, i) => ({ delete: fsName(`${pfad}/belege/${teilName(w.id, i)}`) })));
+      gleichesKonto(); l.belegWeg = l.belegWeg.filter(x => x.id !== w.id);
+    }
+  } catch (e) {
+    if (e.code === 'PERMISSION_DENIED') throw new Error('Die Fotos der Belege sind noch nicht online gesichert, weil in Firebase die Regel für Belege fehlt. Alles andere ist gesichert.');
+    throw e;
   }
   l.letzterSync = new Date().toISOString(); await Daten._schreiben();
 }

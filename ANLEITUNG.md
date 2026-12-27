@@ -85,3 +85,16 @@ Ausgangsrechnungen acht Jahre ab Jahresende. Das Firebase-Projekt so lange nicht
 ## Dateien
 
 `app.js` Oberfläche · `rechnung.js` Rechenregeln und E-Rechnung · `pdf.js` PDF-Aufbau · `daten.js` Speichern, Anmeldung, Online-Abgleich · `config.js` Firebase-Projekt · `firestore.rules` Zugriffsregeln · `fonts.js` Schrift Liberation Sans (SIL Open Font License 1.1) · `sw.js` Offline-Betrieb
+
+## Ausgaben und Belege
+
+Unter „Ausgaben“ werden Quittungen und Rechnungen für die eigenen Ausgaben abgelegt, als Foto vom Handy oder als PDF-Datei.
+
+- Fotos werden vor dem Speichern automatisch verkleinert (rund 0,3 bis 0,7 MB statt mehrerer MB).
+- Die Angaben (Datum, Betrag, von wem, wofür) liegen wie alle Datensätze unter `konten/<Benutzer>/saetze` (Schlüssel `r_…`), die Dateien unter `konten/<Benutzer>/belege`. Ein Dokument fasst knapp 1 MB, größere PDF-Dateien (bis 6 MB) werden in Teile zerlegt.
+- Dafür braucht es in Firebase den Regel-Block für `belege` aus `firestore.rules`. Fehlt er, meldet das Programm, dass die Fotos noch nicht online gesichert sind. Alles andere wird trotzdem gesichert.
+- Steckt in einer PDF-Datei eine E-Rechnung (ZUGFeRD ab Version 2, Factur-X), werden Datum, Betrag, Absender und Rechnungsnummer automatisch gelesen.
+- „An den Steuerberater schicken“ packt die Belege eines Zeitraums samt Liste (CSV) in eine ZIP-Datei und merkt sie danach als verschickt.
+- Der kostenlose Speicher von Firebase fasst 1.000 MB, das reicht für mehrere tausend Belege. Der Verbrauch steht unten auf der Seite „Ausgaben“.
+- Das Foto ersetzt nicht von selbst den Zettel. Ob Papierbelege nach dem Fotografieren weggeworfen werden dürfen, entscheidet der Steuerberater.
+

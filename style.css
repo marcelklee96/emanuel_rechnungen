@@ -117,3 +117,12 @@ dialog h2 { margin-top: 0; font-size: 1.25rem; }
 .fuss { text-align: center; color: var(--leise); margin-top: 1.2rem; }
 button.link { background: none; border: 0; box-shadow: none; color: var(--blau2); text-decoration: underline; font-size: 1rem; min-height: 44px; padding: .3rem .5rem; width: auto; }
 .recht h2 { font-size: 1.1rem; margin: 1.1rem 0 .3rem; } .recht h2:first-child { margin-top: 0; } .recht p { margin: .3rem 0 .6rem; }
+
+/* Belege */
+.belegbild { background: #e9eeee; border-radius: 18px; padding: .5rem; margin-bottom: .7rem; text-align: center; min-height: 70px; display: grid; gap: .5rem; justify-items: center; color: var(--leise); }
+.belegbild img { display: block; max-width: 100%; max-height: 62vh; border-radius: 12px; }
+.belegbild a.breit { margin-top: 0; }
+.summe b { white-space: nowrap; }
+h2.monat { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+h2.monat small { font-weight: 600; color: var(--leise); font-variant-numeric: tabular-nums; }
+@media (max-width: 420px) { #menue { gap: 0; padding-left: .15rem; padding-right: .15rem; } #menue button { font-size: .66rem; padding: .2rem 0; } }

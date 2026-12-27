@@ -42,5 +42,11 @@ service cloud.firestore {
       allow update: if (admin() || eigenes(uid)) && request.resource.data.b == resource.data.b;
       allow delete: if admin();
     }
+    // Belege für Ausgaben (Fotos und PDFs): einmal abgelegt, nicht mehr veränderbar, aber löschbar.
+    match /konten/{uid}/belege/{id} {
+      allow read, create: if admin() || eigenes(uid);
+      allow update: if (admin() || eigenes(uid)) && request.resource.data.b == resource.data.b;
+      allow delete: if admin() || eigenes(uid);
+    }
   }
 }
